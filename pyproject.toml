@@ -33,6 +33,9 @@ dependencies = ["rich>=13.7"]
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "pytest-cov==7.1.0", "ruff==0.17.6", "mypy==2.4.1"]
 
+[project.scripts]
+siberrecon-lab = "siberrecon.lab:main"
+
 [project.urls]
 Homepage = "https://github.com/ogulcantekines/SiberRecon"
 Issues = "https://github.com/ogulcantekines/SiberRecon/issues"
