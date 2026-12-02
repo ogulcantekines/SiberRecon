@@ -1,0 +1,79 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [2.0.0] - 2026-12-02
+
+A rebuild from a single script into a typed, tested Python package.
+
+### Added
+
+- Targets: IPv4, IPv6, hostnames, CIDR ranges and comma-separated or repeated `-t` options.
+- Ports (`-p`): lists, ranges, open-ended ranges, `-`/`all` and the presets `common`, `web`,
+  `remote`, `db`, `mail`, `file`, `infra`, `devops` and `messaging`.
+- Three port states (open, closed, filtered), each with the evidence behind it.
+- Service fingerprinting: greeting detection, read-only protocol probes (HTTP, Redis,
+  Memcached), a MySQL handshake parser and banner signatures that recognise services on
+  non-standard ports.
+- TLS inspection: protocol version, cipher, certificate trust, subject, issuer and expiry.
+- Audit engine with 21 checks from critical to info, listed by `--list-checks`.
+- Reports in JSON, CSV, Markdown and self-contained HTML; `-o` can be repeated.
+- `--fail-on SEVERITY` for CI pipelines, plus documented exit codes.
+- `--workers`, `--show-all`, `--no-banners`, `--no-color` and `--version`.
+- `siberrecon-lab`: mock vulnerable services on 127.0.0.1 for safe demos and tests.
+- Packaging with `pyproject.toml` and the `siberrecon` and `siberrecon-lab` commands.
+- Test suite (173 tests, including real-socket integration tests), Ruff, strict mypy,
+  GitHub Actions CI on Python 3.11 – 3.15, and Dependabot.
+- MIT `LICENSE` file.
+
+### Changed
+
+- A bounded thread pool replaces one thread per port, so memory no longer grows with scan size.
+- Terminal output is rebuilt with `rich`: progress bar, tables and severity colours.
+  `colorama` is no longer used.
+- Details about the scanning machine (formerly "system metrics") now sit in the report
+  metadata, labelled as the scanner host.
+- `python main.py` is replaced by the `siberrecon` command (or `python -m siberrecon`).
+- Python 3.11 or newer is required.
+
+### Fixed
+
+- Text reports listed the scanner's own hostname and IP address as the "Target".
+- An unresolvable target reported every port as closed instead of failing with an error.
+- Timeouts (filtered) and refused connections (closed) were both reported as closed.
+- An HTTP request was sent to every port before listening, so TLS ports showed
+  `400 Bad Request` and greeting-based services could be misidentified.
+- The number of scanned ports was hard-coded as 18 in the output.
+
+### Security
+
+- Banners from remote services are sanitised before display, so terminal escape sequences
+  cannot reach the terminal.
+- HTML reports escape every value and include a Content-Security-Policy that blocks scripts.
+  CSV reports neutralise spreadsheet formula injection.
+
+## [1.6.0] - 2026-03-19
+
+### Added
+
+- Command-line options for the target (`-t`), report file (`-o`) and timeout (`--timeout`).
+- Threaded scanning of 18 common ports.
+- Banner grabbing on open ports.
+- Coloured terminal output.
+- JSON and TXT reports.
+
+### Fixed
+
+- The scan used a hard-coded placeholder instead of a real target address.
+
+## [1.0.0] - 2026-03-19
+
+### Added
+
+- First release: local system information and a sequential TCP connect check of four ports.
+
+[2.0.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.6.0...v2.0.0
+[1.6.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.0.0...v1.6.0
+[1.0.0]: https://github.com/ogulcantekines/SiberRecon/releases/tag/v1.0.0
