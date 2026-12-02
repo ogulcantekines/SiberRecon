@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from siberrecon.audit import EXPOSURE_CHECKS, all_checks, audit
+from siberrecon.models import (
+    HostResult,
+    HTTPInfo,
+    PortResult,
+    PortState,
+    Severity,
+    Target,
+    TLSInfo,
+)
+
+NOW = datetime(2026, 12, 2, tzinfo=UTC)
+HOST = Target("10.0.0.5", "10.0.0.5")
+
+
+def open_port(port: int, service: str, **extra: object) -> PortResult:
+    return PortResult(port, PortState.OPEN, "syn-ack", service, **extra)  # type: ignore[arg-type]
+
+
+def check_ids(*ports: PortResult) -> set[str]:
+    return {finding.check_id for finding in audit([HostResult(HOST, list(ports))], now=NOW)}
+
+
+@pytest.mark.parametrize(
+    ("service", "check_id"),
+    [
+        ("telnet", "cleartext-remote-shell"),
+        ("rlogin", "cleartext-remote-shell"),
+        ("ftp", "cleartext-ftp"),
+        ("smb", "exposed-smb"),
+        ("mongodb", "exposed-database"),
+        ("docker", "exposed-docker-api"),
+        ("rdp", "exposed-rdp"),
+    ],
+)
+def test_exposed_services(service: str, check_id: str) -> None:
+    assert check_ids(open_port(1234, service)) == {check_id}
+
+
+def test_harmless_services_and_closed_ports_produce_nothing() -> None:
+    assert check_ids(open_port(22, "ssh", banner="SSH-2.0-OpenSSH_9.6")) == set()
+    assert check_ids(PortResult(23, PortState.CLOSED, "conn-refused", "telnet")) == set()
+    assert check_ids(PortResult(23, PortState.FILTERED, "no-response", "telnet")) == set()
+
+
+def test_redis_without_authentication() -> None:
+    assert check_ids(open_port(6379, "redis", banner="+PONG")) == {
+        "redis-no-auth",
+        "exposed-database",
+    }
+    assert check_ids(open_port(6379, "redis", banner="-NOAUTH Authentication required.")) == {
+        "exposed-database"
+    }
+
+
+@pytest.mark.parametrize(
+    ("port", "expected"),
+    [
+        (open_port(80, "http", http=HTTPInfo(200, "OK")), {"cleartext-http"}),
+        (
+            open_port(80, "http", http=HTTPInfo(301, location="https://example.com/")),
+            set(),
+        ),
+        (open_port(80, "http", http=HTTPInfo(302, location="/login")), {"cleartext-http"}),
+        (
+            open_port(443, "https", http=HTTPInfo(200), tls=TLSInfo("TLSv1.3", trusted=True)),
+            set(),
+        ),
+        (
+            open_port(8080, "http-alt", http=HTTPInfo(200, server="Apache/2.4.29 (Ubuntu)")),
+            {"cleartext-http", "version-disclosure"},
+        ),
+        (open_port(8080, "http-alt", http=HTTPInfo(200, server="nginx")), {"cleartext-http"}),
+        (
+            open_port(2375, "docker", http=HTTPInfo(200, powered_by="Docker/24.0")),
+            {"exposed-docker-api", "version-disclosure"},
+        ),
+    ],
+)
+def test_http_checks(port: PortResult, expected: set[str]) -> None:
+    assert check_ids(port) == expected
+
+
+@pytest.mark.parametrize(
+    ("tls", "expected"),
+    [
+        (TLSInfo("TLSv1.3", verify_error="self-signed certificate"), {"tls-untrusted-cert"}),
+        (TLSInfo("TLSv1.2", verify_error="certificate has expired"), {"tls-expired-cert"}),
+        (
+            TLSInfo("TLSv1.3", trusted=True, not_after=NOW + timedelta(days=10)),
+            {"tls-expiring-cert"},
+        ),
+        (TLSInfo("TLSv1.3", trusted=True, not_after=NOW + timedelta(days=90)), set()),
+        (TLSInfo("TLSv1.3", trusted=True), set()),
+        (TLSInfo("TLSv1.3"), set()),  # not verified, no reason given: nothing to claim
+    ],
+)
+def test_tls_checks(tls: TLSInfo, expected: set[str]) -> None:
+    assert check_ids(open_port(443, "https", tls=tls)) == expected
+
+
+def test_findings_are_sorted_by_severity_then_address() -> None:
+    hosts = [
+        HostResult(Target("10.0.0.10", "10.0.0.10"), [open_port(23, "telnet")]),
+        HostResult(Target("10.0.0.9", "10.0.0.9"), [open_port(23, "telnet")]),
+        HostResult(HOST, [open_port(2375, "docker"), open_port(21, "ftp")]),
+    ]
+    findings = audit(hosts, now=NOW)
+    assert [(f.severity, f.target.address) for f in findings] == [
+        (Severity.CRITICAL, "10.0.0.5"),
+        (Severity.HIGH, "10.0.0.9"),
+        (Severity.HIGH, "10.0.0.10"),
+        (Severity.MEDIUM, "10.0.0.5"),
+    ]
+    assert findings[0].recommendation
+    assert findings[0].detail == "docker answered on 2375/tcp"
+
+
+def test_check_catalogue() -> None:
+    rows = all_checks()
+    ids = [check.id for check, _ in rows]
+    assert len(ids) == len(set(ids)), "check ids must be unique"
+    weights = [check.severity.weight for check, _ in rows]
+    assert weights == sorted(weights, reverse=True)
+    triggers = " ".join(trigger for _, trigger in rows)
+    assert all(service in triggers for service in EXPOSURE_CHECKS)
+
+
+def test_severity_weight_order() -> None:
+    assert [s.weight for s in Severity] == [5, 4, 3, 2, 1]

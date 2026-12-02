@@ -1,0 +1,290 @@
+{
+  "tool": {
+    "name": "SiberRecon",
+    "version": "2.0.0"
+  },
+  "scan": {
+    "started_at": "2026-12-02T16:50:48+03:00",
+    "finished_at": "2026-12-02T16:50:49+03:00",
+    "duration_seconds": 1.003,
+    "options": {
+      "targets": "127.0.0.1",
+      "ports": "2121,2222,2323,2375,3306,6379,8080,8443",
+      "timeout": 1.0,
+      "workers": 100,
+      "banners": true
+    },
+    "scanner_host": {
+      "hostname": "demo-host",
+      "os": "Linux",
+      "architecture": "x86_64",
+      "python": "3.14",
+      "local_ip": "192.0.2.10"
+    }
+  },
+  "summary": {
+    "hosts": 1,
+    "hosts_up": 1,
+    "ports_per_host": 8,
+    "open_ports": 8,
+    "findings": {
+      "critical": 2,
+      "high": 3,
+      "medium": 2,
+      "low": 1,
+      "info": 3
+    }
+  },
+  "hosts": [
+    {
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "status": "up",
+      "port_states": {
+        "open": 8,
+        "closed": 0,
+        "filtered": 0
+      },
+      "ports": [
+        {
+          "port": 2121,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "ftp",
+          "banner": "220 (vsFTPd 2.3.4)",
+          "latency_ms": 0.21,
+          "http": null,
+          "tls": null
+        },
+        {
+          "port": 2222,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "ssh",
+          "banner": "SSH-2.0-OpenSSH_7.4",
+          "latency_ms": 0.48,
+          "http": null,
+          "tls": null
+        },
+        {
+          "port": 2323,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "telnet",
+          "banner": null,
+          "latency_ms": 0.2,
+          "http": null,
+          "tls": null
+        },
+        {
+          "port": 2375,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "docker",
+          "banner": "200 OK · Docker/20.10.7 (linux)",
+          "latency_ms": 0.2,
+          "http": {
+            "status": 200,
+            "reason": "OK",
+            "server": "Docker/20.10.7 (linux)",
+            "powered_by": null,
+            "location": null
+          },
+          "tls": null
+        },
+        {
+          "port": 3306,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "mysql",
+          "banner": "MySQL 5.5.62-log",
+          "latency_ms": 0.26,
+          "http": null,
+          "tls": null
+        },
+        {
+          "port": 6379,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "redis",
+          "banner": "+PONG",
+          "latency_ms": 0.55,
+          "http": null,
+          "tls": null
+        },
+        {
+          "port": 8080,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "http-alt",
+          "banner": "200 OK · Apache/2.4.29 (Ubuntu)",
+          "latency_ms": 0.54,
+          "http": {
+            "status": 200,
+            "reason": "OK",
+            "server": "Apache/2.4.29 (Ubuntu)",
+            "powered_by": "PHP/5.6.40",
+            "location": null
+          },
+          "tls": null
+        },
+        {
+          "port": 8443,
+          "protocol": "tcp",
+          "state": "open",
+          "reason": "syn-ack",
+          "service": "https-alt",
+          "banner": "200 OK · nginx/1.14.0",
+          "latency_ms": 0.26,
+          "http": {
+            "status": 200,
+            "reason": "OK",
+            "server": "nginx/1.14.0",
+            "powered_by": null,
+            "location": null
+          },
+          "tls": {
+            "version": "TLSv1.3",
+            "cipher": "TLS_AES_256_GCM_SHA384",
+            "trusted": false,
+            "verify_error": "self-signed certificate",
+            "subject": null,
+            "issuer": null,
+            "not_after": null,
+            "days_left": null
+          }
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "exposed-docker-api",
+      "severity": "critical",
+      "title": "Docker Engine API exposed without TLS",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 2375,
+      "service": "docker",
+      "detail": "docker answered on 2375/tcp",
+      "recommendation": "Never publish the Docker API over plain TCP: anyone who reaches it controls the host. Use SSH or mutual TLS on port 2376."
+    },
+    {
+      "id": "redis-no-auth",
+      "severity": "critical",
+      "title": "Redis accepts commands without authentication",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 6379,
+      "service": "redis",
+      "detail": "PING was answered with +PONG before any authentication",
+      "recommendation": "Set requirepass or ACL users, keep protected-mode on and bind Redis to localhost."
+    },
+    {
+      "id": "cleartext-remote-shell",
+      "severity": "high",
+      "title": "Cleartext remote shell reachable",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 2323,
+      "service": "telnet",
+      "detail": "telnet answered on 2323/tcp",
+      "recommendation": "Disable Telnet and r-services; use SSH with key-based authentication."
+    },
+    {
+      "id": "exposed-database",
+      "severity": "high",
+      "title": "Database or cache reachable over the network",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 3306,
+      "service": "mysql",
+      "detail": "mysql answered on 3306/tcp",
+      "recommendation": "Bind the service to localhost or a private network, firewall the port and require authentication."
+    },
+    {
+      "id": "exposed-database",
+      "severity": "high",
+      "title": "Database or cache reachable over the network",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 6379,
+      "service": "redis",
+      "detail": "redis answered on 6379/tcp",
+      "recommendation": "Bind the service to localhost or a private network, firewall the port and require authentication."
+    },
+    {
+      "id": "cleartext-ftp",
+      "severity": "medium",
+      "title": "FTP sends credentials in cleartext",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 2121,
+      "service": "ftp",
+      "detail": "ftp answered on 2121/tcp",
+      "recommendation": "Replace FTP with SFTP, or enforce FTPS and disable anonymous login."
+    },
+    {
+      "id": "tls-untrusted-cert",
+      "severity": "medium",
+      "title": "TLS certificate is not trusted",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 8443,
+      "service": "https-alt",
+      "detail": "self-signed certificate",
+      "recommendation": "Use a certificate from a trusted CA that matches the hostname clients connect to."
+    },
+    {
+      "id": "cleartext-http",
+      "severity": "low",
+      "title": "Web service without TLS",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 8080,
+      "service": "http-alt",
+      "detail": "HTTP 200 served without encryption",
+      "recommendation": "Serve the site over HTTPS and redirect plain HTTP to it, ideally with HSTS."
+    },
+    {
+      "id": "version-disclosure",
+      "severity": "info",
+      "title": "Server header discloses the software version",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 2375,
+      "service": "docker",
+      "detail": "Docker/20.10.7 (linux)",
+      "recommendation": "Hide version details (e.g. ServerTokens Prod, server_tokens off, expose_php = Off)."
+    },
+    {
+      "id": "version-disclosure",
+      "severity": "info",
+      "title": "Server header discloses the software version",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 8080,
+      "service": "http-alt",
+      "detail": "Apache/2.4.29 (Ubuntu); PHP/5.6.40",
+      "recommendation": "Hide version details (e.g. ServerTokens Prod, server_tokens off, expose_php = Off)."
+    },
+    {
+      "id": "version-disclosure",
+      "severity": "info",
+      "title": "Server header discloses the software version",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 8443,
+      "service": "https-alt",
+      "detail": "nginx/1.14.0",
+      "recommendation": "Hide version details (e.g. ServerTokens Prod, server_tokens off, expose_php = Off)."
+    }
+  ]
+}
