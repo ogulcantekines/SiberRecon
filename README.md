@@ -1,62 +1,241 @@
-# SiberRecon v1.6
+<div align="center">
 
-SiberRecon is a Python-based security reconnaissance tool designed to accelerate the process of network discovery and vulnerability analysis. Powered by multithreading, it scans targets in seconds and provides visual results.
+# SiberRecon
+
+**Network reconnaissance and exposure audit for the command line.**
+
+Concurrent TCP scanning, service fingerprinting, TLS inspection and prioritised security findings,<br>
+with reports for both people and pipelines.
+
+[![CI](https://github.com/ogulcantekines/SiberRecon/actions/workflows/ci.yml/badge.svg)](https://github.com/ogulcantekines/SiberRecon/actions/workflows/ci.yml)
+![Python 3.11 – 3.15](https://img.shields.io/badge/python-3.11%20%E2%80%93%203.15-3776AB?logo=python&logoColor=white)
+![mypy: strict](https://img.shields.io/badge/mypy-strict-2a6db2)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+<img src="docs/demo.svg" alt="SiberRecon scanning the built-in lab: a table of eight open ports with banners and TLS details, followed by eleven findings ordered from critical to info" width="880">
+
+</div>
+
+A port scanner tells you *what is open*. SiberRecon also tells you *what that means*. It
+identifies the service behind each port, inspects TLS certificates, and turns the results
+into findings with a severity and a concrete fix. You get them in the terminal and as JSON,
+CSV, Markdown or a self-contained HTML report.
 
 ## Features
 
-- **Fast Scanning:** Parallel scanning of 18 critical ports (Threading) in seconds.
-- **Banner Grabbing:** Capable of capturing service information (versions, etc.) on open ports.
-- **Colorized Output:** Easy-to-read, color-coded status notifications on the terminal.
-- **Reporting:** Save scan results in JSON or TXT formats.
-- **System Metrics:** Collects detailed architecture and OS information about the target system.
+- **Flexible targets**: IPv4, IPv6, hostnames, CIDR ranges (`192.168.1.0/24`) and lists.
+- **Flexible ports**: `22,80`, `8000-8100`, `-1024`, `-` for all 65,535, and presets such as `web`, `db` or `remote`.
+- **Three port states with evidence**: open (`syn-ack`), closed (`conn-refused`) and filtered (`no-response`, `host-unreach`).
+- **Service fingerprinting**: reads greetings (SSH, FTP, SMTP, MySQL, VNC, Telnet…) and sends safe, read-only probes (HTTP `HEAD`, Redis `PING`), so services are recognised on non-standard ports too.
+- **TLS inspection**: protocol version, cipher, trust, subject, issuer and expiry of certificates.
+- **Security audit**: 21 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
+- **Reports**: JSON for automation, CSV for spreadsheets, Markdown for tickets and wikis, HTML for stakeholders.
+- **CI-friendly**: `--fail-on high` turns findings into a non-zero exit code.
+- **No root needed**: a TCP connect scan built on the standard socket API, running on a bounded thread pool with constant memory.
+- **Practice lab included**: `siberrecon-lab` starts mock vulnerable services on 127.0.0.1, so you can try everything without touching a real network.
 
-## Installation
+## Quick start
 
-Python 3 must be installed on your computer to use this project.
+Requires Python 3.11 or newer.
 
-1. **Clone the repository:**
+```bash
+pipx install git+https://github.com/ogulcantekines/SiberRecon.git
+```
 
-   ```bash
-   git clone https://github.com/ogulcantekines/SiberRecon.git
-   cd SiberRecon
-   ```
+Or from a clone:
 
-2. **Create a virtual environment (Recommended):**
+```bash
+git clone https://github.com/ogulcantekines/SiberRecon.git
+cd SiberRecon
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install .
+```
 
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate  # Linux/macOS
-   # venv\Scripts\activate     # Windows
-   ```
+Try it against the built-in lab. Nothing leaves your machine:
 
-3. **Install the required packages:**
-
-   ```bash
-   pip install -r requirements.txt
-   ```
+```bash
+siberrecon-lab        # terminal 1: mock FTP, SSH, Telnet, Docker, MySQL, Redis, HTTP, HTTPS
+siberrecon -t 127.0.0.1 -p 2121,2222,2323,2375,3306,6379,8080,8443 -o report.html   # terminal 2
+```
 
 ## Usage
 
-To perform a basic scan:
-
 ```bash
-python3 main.py -t <TARGET_IP>
+siberrecon                                      # common ports on this machine
+siberrecon -t 192.168.1.0/24 -p web,remote      # sweep a subnet for web and remote access
+siberrecon -t example.com -p 1-1024 -o report.html -o report.json
+siberrecon -t 10.0.0.5 -p- --no-banners         # all 65,535 ports, reachability only
+siberrecon -t staging.internal --fail-on high   # CI gate: exit 1 on high/critical findings
+siberrecon --list-checks                        # print every audit check
 ```
 
-To save results to a file:
+| Option | Description | Default |
+|---|---|---|
+| `-t, --target SPEC` | IP, hostname or CIDR; comma-separated or repeated | `127.0.0.1` |
+| `-p, --ports SPEC` | Ports, ranges and presets; `-` means all ports | `common` |
+| `--timeout SEC` | Connect and read timeout | `1.0` |
+| `-w, --workers N` | Concurrent connections (1–500) | `100` |
+| `--no-banners` | Reachability only: no probes, banners or TLS inspection | off |
+| `-a, --show-all` | Also list closed and filtered ports | off |
+| `-o, --output FILE` | Write a report: `.json`, `.csv`, `.md`/`.txt`, `.html` (repeatable) | none |
+| `--fail-on SEVERITY` | Exit with code 1 if a finding is at least this severe | off |
+| `--list-checks` | List the built-in audit checks and exit | |
+| `--no-color` | Plain output (the `NO_COLOR` variable is honoured too) | off |
 
-```bash
-python3 main.py -t 127.0.0.1 -o report.txt
+Exit codes: `0` success · `1` `--fail-on` threshold reached · `2` invalid input or a report
+that could not be written · `130` interrupted with Ctrl+C.
+
+### Port presets
+
+| Preset | Ports | Services |
+|---|---|---|
+| `common` (default) | all 68 catalogue ports | every service below |
+| `web` | 80, 443, 3000, 3128, 5000, 8000, 8008, 8080-8081, 8443, 8888, 9090, 9443 | http, https, http-alt, https-alt, http-dev, http-proxy, http-admin |
+| `remote` | 22-23, 512-514, 3389, 5900, 5985-5986, 6000 | ssh, telnet, rexec, rlogin, rsh, rdp, vnc, winrm, winrm-https, x11 |
+| `db` | 1433, 1521, 3306, 5432, 5984, 6379, 8086, 9042, 9200, 11211, 27017 | mssql, oracle, mysql, postgresql, couchdb, redis, influxdb, cassandra, elasticsearch, memcached, mongodb |
+| `mail` | 25, 110, 143, 465, 587, 993, 995 | smtp, pop3, imap, smtps, submission, imaps, pop3s |
+| `file` | 21, 139, 445, 548, 873, 2049 | ftp, netbios-ssn, smb, afp, rsync, nfs |
+| `infra` | 53, 88, 111, 135, 389, 631, 636, 1723, 9100 | dns, kerberos, rpcbind, msrpc, ldap, ipp, ldaps, pptp, jetdirect |
+| `devops` | 2375-2376, 2379, 5601, 6443, 8500, 10250 | docker, docker-tls, etcd, kibana, kubernetes-api, consul, kubelet |
+| `messaging` | 1883, 5672, 8883, 9092, 15672 | mqtt, amqp, mqtt-tls, kafka, rabbitmq-mgmt |
+
+Presets mix freely with numbers: `-p web,db,2222`.
+
+### Audit checks
+
+| Severity | Check | Finding | Triggered by |
+|---|---|---|---|
+| critical | `exposed-docker-api` | Docker Engine API exposed without TLS | docker reachable |
+| critical | `redis-no-auth` | Redis accepts commands without authentication | Redis answers `PING` without credentials |
+| high | `cleartext-remote-shell` | Cleartext remote shell reachable | telnet, rlogin, rsh, rexec |
+| high | `exposed-database` | Database or cache reachable over the network | mysql, postgresql, mssql, oracle, mongodb, redis, memcached, elasticsearch, couchdb, cassandra, influxdb |
+| high | `exposed-etcd` | etcd key-value store reachable | etcd |
+| high | `exposed-kubelet` | Kubelet API reachable | kubelet |
+| high | `exposed-vnc` | VNC remote desktop reachable | vnc |
+| high | `exposed-x11` | X11 display server reachable | x11 |
+| high | `tls-expired-cert` | TLS certificate has expired | certificate past its expiry date |
+| medium | `cleartext-ftp` | FTP sends credentials in cleartext | ftp |
+| medium | `cleartext-mqtt` | MQTT broker reachable without TLS | mqtt |
+| medium | `exposed-nfs` | NFS file share reachable | nfs |
+| medium | `exposed-rdp` | Remote Desktop (RDP) reachable | rdp |
+| medium | `exposed-rpcbind` | RPC portmapper reachable | rpcbind |
+| medium | `exposed-smb` | Windows file sharing (SMB/NetBIOS) reachable | smb, netbios-ssn |
+| medium | `tls-untrusted-cert` | TLS certificate is not trusted | self-signed, unknown CA or wrong hostname |
+| medium | `weak-vpn-pptp` | PPTP VPN relies on broken cryptography | pptp |
+| low | `cleartext-http` | Web service without TLS | plain HTTP without a redirect to HTTPS |
+| low | `cleartext-ldap` | LDAP reachable without TLS | ldap |
+| low | `tls-expiring-cert` | TLS certificate expires soon | trusted certificate expiring within 30 days |
+| info | `version-disclosure` | Server header discloses the software version | version number in `Server` / `X-Powered-By` |
+
+Scanning `127.0.0.1` makes every local service "reachable", so for loopback targets the
+exposure checks describe local reachability. SiberRecon prints a note when that applies.
+
+## Reports
+
+The file extension picks the format, and `-o` can be repeated to write several at once.
+
+| Format | Best for | Notes |
+|---|---|---|
+| `.html` | Sharing with people | Self-contained page (no external assets), light and dark theme, printable |
+| `.json` | Automation, diffing, dashboards | Full structured data: options, scanner host, ports, HTTP/TLS details, findings |
+| `.csv` | Spreadsheets | One row per port, with the IDs of the checks it triggered |
+| `.md` / `.txt` | Tickets, wikis, pull requests | Markdown tables that also read well as plain text |
+
+<img src="docs/report.png" alt="HTML report: summary cards with severity counts, followed by a findings table with severity badges, locations and recommendations" width="880">
+
+See the full [sample HTML report](docs/sample-report.html) and the matching
+[JSON report](docs/sample-report.json). A port entry looks like this:
+
+```json
+{
+  "port": 8443,
+  "protocol": "tcp",
+  "state": "open",
+  "reason": "syn-ack",
+  "service": "https-alt",
+  "banner": "200 OK · nginx/1.14.0",
+  "latency_ms": 0.26,
+  "http": { "status": 200, "reason": "OK", "server": "nginx/1.14.0", "powered_by": null, "location": null },
+  "tls": {
+    "version": "TLSv1.3",
+    "cipher": "TLS_AES_256_GCM_SHA384",
+    "trusted": false,
+    "verify_error": "self-signed certificate",
+    "subject": null, "issuer": null, "not_after": null, "days_left": null
+  }
+}
 ```
 
-To view the help menu:
+## How it works
 
-```bash
-python3 main.py --help
+```mermaid
+flowchart LR
+    T["targets.py<br/>IP · hostname · CIDR"] --> S
+    P["ports.py<br/>ranges · presets · catalogue"] --> S
+    S["scanner.py<br/>bounded thread pool<br/>TCP connect"] <-->|open port| F["fingerprint.py<br/>greetings · probes · TLS"]
+    S --> A["audit.py<br/>21 checks → findings"]
+    A --> C["cli.py<br/>rich tables · exit code"]
+    A --> R["reporting.py<br/>JSON · CSV · MD · HTML"]
 ```
 
-## Legal Disclaimer
+| Module | Responsibility |
+|---|---|
+| [`targets.py`](siberrecon/targets.py) | Parse and resolve targets; expand CIDR ranges with a safety limit |
+| [`ports.py`](siberrecon/ports.py) | Port specification grammar, presets, service catalogue, service naming |
+| [`scanner.py`](siberrecon/scanner.py) | TCP connect probes on a bounded `ThreadPoolExecutor` |
+| [`fingerprint.py`](siberrecon/fingerprint.py) | Greetings, protocol probes, banner signatures, TLS inspection, sanitising |
+| [`audit.py`](siberrecon/audit.py) | Declarative checks that turn port results into findings |
+| [`reporting.py`](siberrecon/reporting.py) | JSON, CSV, Markdown and HTML writers |
+| [`models.py`](siberrecon/models.py) | Dataclasses shared by every layer, with no I/O |
+| [`cli.py`](siberrecon/cli.py) | Argument parsing, progress bar, tables, exit codes |
+| [`lab.py`](siberrecon/lab.py) | Mock services for demos and integration tests |
 
-This tool is for legal penetration testing and educational purposes only. Usage on unauthorized systems is entirely the responsibility of the user.
+### Design decisions
 
-**Developed by:** [ogulcantekines](https://github.com/ogulcantekines)
+- **Connect scan instead of SYN scan.** Using the operating system's ordinary `connect()` means no root privileges, no raw sockets and nothing but portable standard-library APIs. The trade-off is that full handshakes are slower and show up in the target's logs, which is acceptable for an audit tool.
+- **Bounded, lazily fed thread pool.** At most `2 × workers` probes are queued at any time, so memory stays flat whether you scan one host or a /20 × 65,535 ports, and Ctrl+C only has to cancel a small queue. The worker limit (500) stays below common file-descriptor limits.
+- **Listen first, then probe.** Many services (SSH, FTP, SMTP, MySQL) announce themselves, so SiberRecon waits briefly for a greeting before sending anything. Known HTTP ports are probed immediately to save that wait. Probes are read-only (`HEAD`, `PING`, `version`).
+- **What a service says beats which port it is on.** A recognised protocol overrides the port's usual assignment (SSH on 2222 is SSH), except that a generic HTTP answer keeps a more specific catalogue name (2375 stays `docker`).
+- **Remote data is hostile input.** Banners are stripped of terminal escape sequences and control characters before they reach the terminal. The HTML report escapes every value and ships a Content-Security-Policy that blocks scripts. CSV cells are protected against spreadsheet formula injection, and Markdown cells are escaped.
+- **Checks are data.** A check is a small declarative record plus, where needed, a rule function. Tests make sure check IDs are unique and every service in an exposure check appears in `--list-checks`.
+- **Thread safety is deliberate.** libc's `getservbyport()` returns static storage, so lookups from scanner threads are serialised with a lock and cached.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest --cov                            # 173 tests; integration tests use real sockets against the lab
+ruff check . && ruff format --check .   # lint (including bandit security rules) and formatting
+mypy                                    # strict type checking
+python scripts/render_docs.py           # regenerate docs/demo.svg and the sample reports
+```
+
+CI runs linting, type checking and the test suite on Python 3.11 – 3.15 for every push and
+pull request. Dependabot keeps the GitHub Actions and the pinned development tools current.
+
+## Roadmap
+
+- [ ] `asyncio` engine for very large scans
+- [ ] UDP probes (DNS, SNMP, NTP)
+- [ ] Match identified product versions against known CVEs
+- [ ] Enumerate legacy TLS protocols and weak ciphers
+- [ ] Compare two JSON reports to show what changed between scans
+- [ ] PyPI release and container image
+
+## Project history
+
+SiberRecon started in March 2026 as a single script that checked four ports one by one (v1.0).
+v1.6 added command-line options, threading, banner grabbing and JSON/TXT reports. v2.0
+rebuilt it as a typed, tested package with fingerprinting, TLS inspection, an audit engine
+and CI. See the [changelog](CHANGELOG.md) for details.
+
+## Legal
+
+Only scan systems you own or have explicit written permission to test. Unauthorised
+scanning may be illegal where you live. SiberRecon is provided for education and authorised
+security assessments, and its authors accept no liability for misuse.
+
+## License
+
+[MIT](LICENSE) © ogulcantekines

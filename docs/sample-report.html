@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="generator" content="SiberRecon 2.0.0">
+<title>SiberRecon report &middot; 2026-12-02 16:50:48+03:00</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6f9; --surface: #ffffff; --text: #172033; --muted: #5b6577; --border: #e1e5eb;
+  --head: #f8f9fb; --accent: #2f5bea;
+  --open: #137a37; --closed: #8a93a3; --filtered: #a85a08;
+  --critical: #8f1d14; --high: #c8321f; --medium: #b54708; --low: #0b6e8a; --info: #4f5b6d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --surface: #151b25; --text: #e6e9ef; --muted: #9aa4b5; --border: #263042;
+    --head: #1a2130; --accent: #82a0ff; --open: #4cc477; --closed: #7d8799; --filtered: #f0a44b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 40px 20px 64px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 6px 24px; margin-bottom: 24px; }
+h1 { font-size: 24px; margin: 0; letter-spacing: -0.01em; }
+h1 span { color: var(--accent); }
+h2 { font-size: 17px; margin: 36px 0 12px; }
+h3 { font-size: 15px; margin: 26px 0 10px; display: flex; flex-wrap: wrap; gap: 4px 12px;
+  align-items: baseline; }
+.muted { color: var(--muted); font-weight: 400; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px;
+  margin-bottom: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; }
+.card .label { color: var(--muted); font-size: 12px; text-transform: uppercase;
+  letter-spacing: .05em; }
+.card .value { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.card.critical { border-top: 4px solid var(--critical); }
+.card.high { border-top: 4px solid var(--high); }
+.card.medium { border-top: 4px solid var(--medium); }
+.card.low { border-top: 4px solid var(--low); }
+.card.info { border-top: 4px solid var(--info); }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--border);
+  vertical-align: baseline; }
+tr:last-child td { border-bottom: 0; }
+th { background: var(--head); color: var(--muted); font-size: 11.5px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+td.nowrap { white-space: nowrap; }
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; color: #fff;
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.pill.critical { background: var(--critical); }
+.pill.high { background: var(--high); }
+.pill.medium { background: var(--medium); }
+.pill.low { background: var(--low); }
+.pill.info { background: var(--info); }
+.state-open { color: var(--open); font-weight: 600; }
+.state-closed { color: var(--closed); }
+.state-filtered { color: var(--filtered); }
+.detail { color: var(--muted); }
+.fix { margin-top: 4px; }
+.fix::before { content: "\2192\00a0"; color: var(--open); }
+.note { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; color: var(--muted); }
+dl.meta { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 18px; }
+dl.meta dt { color: var(--muted); }
+dl.meta dd { margin: 0; overflow-wrap: anywhere; }
+footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
+@media (max-width: 640px) { main { padding: 24px 16px 48px; } th, td { padding: 8px 10px; } }
+@media print { body { background: #fff; } .card, .table-wrap, dl.meta { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1><span>Siber</span>Recon scan report</h1>
+  <div class="muted">2026-12-02 16:50:48+03:00 &middot; 1.00 s</div>
+</header>
+<section class="cards"><div class="card "><div class="label">Hosts up</div><div class="value">1 / 1</div></div><div class="card "><div class="label">Ports per host</div><div class="value">8</div></div><div class="card "><div class="label">Open ports</div><div class="value">8</div></div><div class="card "><div class="label">Findings</div><div class="value">11</div></div></section>
+<section class="cards"><div class="card critical"><div class="label">Critical</div><div class="value">2</div></div><div class="card high"><div class="label">High</div><div class="value">3</div></div><div class="card medium"><div class="label">Medium</div><div class="value">2</div></div><div class="card low"><div class="label">Low</div><div class="value">1</div></div><div class="card info"><div class="label">Info</div><div class="value">3</div></div></section>
+<h2>Findings</h2>
+<div class="table-wrap"><table><thead><tr><th>Severity</th><th>Location</th><th>Finding &amp; recommendation</th></tr></thead><tbody><tr><td><span class="pill critical">critical</span></td><td class="nowrap mono">127.0.0.1:2375<div class="detail">docker</div></td><td><strong>Docker Engine API exposed without TLS</strong><div class="detail">docker answered on 2375/tcp</div><div class="fix">Never publish the Docker API over plain TCP: anyone who reaches it controls the host. Use SSH or mutual TLS on port 2376.</div></td></tr><tr><td><span class="pill critical">critical</span></td><td class="nowrap mono">127.0.0.1:6379<div class="detail">redis</div></td><td><strong>Redis accepts commands without authentication</strong><div class="detail">PING was answered with +PONG before any authentication</div><div class="fix">Set requirepass or ACL users, keep protected-mode on and bind Redis to localhost.</div></td></tr><tr><td><span class="pill high">high</span></td><td class="nowrap mono">127.0.0.1:2323<div class="detail">telnet</div></td><td><strong>Cleartext remote shell reachable</strong><div class="detail">telnet answered on 2323/tcp</div><div class="fix">Disable Telnet and r-services; use SSH with key-based authentication.</div></td></tr><tr><td><span class="pill high">high</span></td><td class="nowrap mono">127.0.0.1:3306<div class="detail">mysql</div></td><td><strong>Database or cache reachable over the network</strong><div class="detail">mysql answered on 3306/tcp</div><div class="fix">Bind the service to localhost or a private network, firewall the port and require authentication.</div></td></tr><tr><td><span class="pill high">high</span></td><td class="nowrap mono">127.0.0.1:6379<div class="detail">redis</div></td><td><strong>Database or cache reachable over the network</strong><div class="detail">redis answered on 6379/tcp</div><div class="fix">Bind the service to localhost or a private network, firewall the port and require authentication.</div></td></tr><tr><td><span class="pill medium">medium</span></td><td class="nowrap mono">127.0.0.1:2121<div class="detail">ftp</div></td><td><strong>FTP sends credentials in cleartext</strong><div class="detail">ftp answered on 2121/tcp</div><div class="fix">Replace FTP with SFTP, or enforce FTPS and disable anonymous login.</div></td></tr><tr><td><span class="pill medium">medium</span></td><td class="nowrap mono">127.0.0.1:8443<div class="detail">https-alt</div></td><td><strong>TLS certificate is not trusted</strong><div class="detail">self-signed certificate</div><div class="fix">Use a certificate from a trusted CA that matches the hostname clients connect to.</div></td></tr><tr><td><span class="pill low">low</span></td><td class="nowrap mono">127.0.0.1:8080<div class="detail">http-alt</div></td><td><strong>Web service without TLS</strong><div class="detail">HTTP 200 served without encryption</div><div class="fix">Serve the site over HTTPS and redirect plain HTTP to it, ideally with HSTS.</div></td></tr><tr><td><span class="pill info">info</span></td><td class="nowrap mono">127.0.0.1:2375<div class="detail">docker</div></td><td><strong>Server header discloses the software version</strong><div class="detail">Docker/20.10.7 (linux)</div><div class="fix">Hide version details (e.g. ServerTokens Prod, server_tokens off, expose_php = Off).</div></td></tr><tr><td><span class="pill info">info</span></td><td class="nowrap mono">127.0.0.1:8080<div class="detail">http-alt</div></td><td><strong>Server header discloses the software version</strong><div class="detail">Apache/2.4.29 (Ubuntu); PHP/5.6.40</div><div class="fix">Hide version details (e.g. ServerTokens Prod, server_tokens off, expose_php = Off).</div></td></tr><tr><td><span class="pill info">info</span></td><td class="nowrap mono">127.0.0.1:8443<div class="detail">https-alt</div></td><td><strong>Server header discloses the software version</strong><div class="detail">nginx/1.14.0</div><div class="fix">Hide version details (e.g. ServerTokens Prod, server_tokens off, expose_php = Off).</div></td></tr></tbody></table></div>
+<h2>Hosts</h2>
+<h3>127.0.0.1 <span class="muted">8 open &middot; 0 closed &middot; 0 filtered</span></h3><div class="table-wrap"><table><thead><tr><th>Port</th><th>State</th><th>Service</th><th>Details</th><th>Latency</th></tr></thead><tbody><tr><td class="nowrap mono">2121/tcp</td><td class="state-open">open</td><td>ftp</td><td class="mono">220 (vsFTPd 2.3.4)</td><td class="nowrap">0.2 ms</td></tr><tr><td class="nowrap mono">2222/tcp</td><td class="state-open">open</td><td>ssh</td><td class="mono">SSH-2.0-OpenSSH_7.4</td><td class="nowrap">0.5 ms</td></tr><tr><td class="nowrap mono">2323/tcp</td><td class="state-open">open</td><td>telnet</td><td class="mono"></td><td class="nowrap">0.2 ms</td></tr><tr><td class="nowrap mono">2375/tcp</td><td class="state-open">open</td><td>docker</td><td class="mono">200 OK · Docker/20.10.7 (linux)</td><td class="nowrap">0.2 ms</td></tr><tr><td class="nowrap mono">3306/tcp</td><td class="state-open">open</td><td>mysql</td><td class="mono">MySQL 5.5.62-log</td><td class="nowrap">0.3 ms</td></tr><tr><td class="nowrap mono">6379/tcp</td><td class="state-open">open</td><td>redis</td><td class="mono">+PONG</td><td class="nowrap">0.6 ms</td></tr><tr><td class="nowrap mono">8080/tcp</td><td class="state-open">open</td><td>http-alt</td><td class="mono">200 OK · Apache/2.4.29 (Ubuntu)</td><td class="nowrap">0.5 ms</td></tr><tr><td class="nowrap mono">8443/tcp</td><td class="state-open">open</td><td>https-alt</td><td class="mono">200 OK · nginx/1.14.0 · TLSv1.3 · untrusted (self-signed certificate)</td><td class="nowrap">0.3 ms</td></tr></tbody></table></div>
+<h2>Scan details</h2>
+<dl class="meta"><dt>Started</dt><dd>2026-12-02 16:50:48+03:00</dd><dt>Finished</dt><dd>2026-12-02 16:50:49+03:00</dd><dt>Targets</dt><dd>127.0.0.1</dd><dt>Ports</dt><dd>2121,2222,2323,2375,3306,6379,8080,8443</dd><dt>Timeout (s)</dt><dd>1.0</dd><dt>Workers</dt><dd>100</dd><dt>Banners</dt><dd>yes</dd><dt>Scanner hostname</dt><dd>demo-host</dd><dt>Scanner OS</dt><dd>Linux</dd><dt>Scanner architecture</dt><dd>x86_64</dd><dt>Scanner Python</dt><dd>3.14</dd><dt>Scanner local IP</dt><dd>192.0.2.10</dd></dl>
+<footer>Generated by SiberRecon 2.0.0. Only scan systems you own or are explicitly
+authorised to test.</footer>
+</main>
+</body>
+</html>
