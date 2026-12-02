@@ -1,0 +1,183 @@
+"""Integration tests: real sockets against the mock services of the lab."""
+
+from __future__ import annotations
+
+import errno
+import os
+import socket
+import ssl
+from collections.abc import Callable
+
+import pytest
+
+from siberrecon import fingerprint as fingerprint_module
+from siberrecon import scanner as scanner_module
+from siberrecon.audit import audit
+from siberrecon.lab import Lab
+from siberrecon.models import HostResult, PortResult, PortState, Target
+
+LOCALHOST = Target("127.0.0.1", "127.0.0.1")
+TIMEOUT = 0.5
+Register = Callable[..., None]  # the `catalogue` fixture
+
+
+def probe(port: int, target: Target = LOCALHOST, **options: object) -> PortResult:
+    return scanner_module.Scanner(timeout=TIMEOUT, **options).probe(target, port)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("name", "service", "banner"),
+    [
+        ("ftp", "ftp", "220 (vsFTPd 2.3.4)"),
+        ("ssh", "ssh", "SSH-2.0-OpenSSH_7.4"),
+        ("telnet", "telnet", None),
+        ("mysql", "mysql", "MySQL 5.5.62-log"),
+        ("http", "http", "200 OK · Apache/2.4.29 (Ubuntu)"),
+        ("docker", "http", "200 OK · Docker/20.10.7 (linux)"),  # unknown port: plain "http"
+    ],
+)
+def test_lab_services_are_identified(lab: Lab, name: str, service: str, banner: str) -> None:
+    result = probe(lab.running[name])
+    assert result.state is PortState.OPEN
+    assert result.reason == "syn-ack"
+    assert result.service == service
+    assert result.banner == banner
+    assert result.latency_ms is not None
+
+
+def test_closed_port(free_port: int) -> None:
+    result = probe(free_port)
+    assert result.state is PortState.CLOSED
+    assert result.reason == "conn-refused"
+    assert result.banner is None
+
+
+def test_timeout_means_filtered(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_answer(self: socket.socket, address: object) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(socket.socket, "connect", no_answer)
+    result = probe(22)
+    assert result.state is PortState.FILTERED
+    assert result.reason == "no-response"
+    assert result.service == "ssh"
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [
+        (errno.EHOSTUNREACH, "host-unreach"),
+        (errno.ENETUNREACH, "net-unreach"),
+        (errno.EACCES, "eacces"),
+    ],
+)
+def test_network_errors_mean_filtered(
+    monkeypatch: pytest.MonkeyPatch, code: int, reason: str
+) -> None:
+    def unreachable(self: socket.socket, address: object) -> None:
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(socket.socket, "connect", unreachable)
+    result = probe(80)
+    assert result.state is PortState.FILTERED
+    assert result.reason == reason
+
+
+def test_scan_covers_every_port_in_order(lab: Lab, free_port: int) -> None:
+    ports = sorted([lab.running["ssh"], lab.running["ftp"], lab.running["mysql"], free_port])
+    seen: list[int] = []
+    # one worker means at most two jobs in flight, so the refill logic is exercised
+    scanner = scanner_module.Scanner(timeout=TIMEOUT, workers=1)
+    (host,) = scanner.scan([LOCALHOST], ports, on_result=lambda _t, r: seen.append(r.port))
+    assert [result.port for result in host.ports] == ports
+    assert sorted(seen) == ports
+    assert host.is_up
+    assert len(host.open_ports) == 3
+    assert host.count(PortState.CLOSED) == 1
+
+
+def test_no_banners_only_checks_reachability(lab: Lab) -> None:
+    result = probe(lab.running["ssh"], grab_banners=False)
+    assert result.state is PortState.OPEN
+    assert result.banner is None
+
+
+def test_fingerprint_errors_never_hide_an_open_port(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object) -> None:
+        raise ValueError("unexpected bytes")
+
+    monkeypatch.setattr(scanner_module, "fingerprint", broken)
+    result = probe(lab.running["ssh"])
+    assert result.state is PortState.OPEN
+    assert result.banner is None
+
+
+@pytest.mark.parametrize("options", [{"timeout": 0}, {"workers": 0}, {"workers": 10_000}])
+def test_invalid_scanner_settings(options: dict[str, float]) -> None:
+    with pytest.raises(ValueError, match="must be"):
+        scanner_module.Scanner(**options)  # type: ignore[arg-type]
+
+
+def test_redis_probe_detects_missing_authentication(lab: Lab, catalogue: Register) -> None:
+    port = lab.running["redis"]
+    catalogue(port, "redis")  # tell the scanner this port is Redis, as 6379 would be
+    result = probe(port)
+    assert result.service == "redis"
+    assert result.banner == "+PONG"
+    findings = audit([HostResult(LOCALHOST, [result])])
+    assert {f.check_id for f in findings} == {"redis-no-auth", "exposed-database"}
+
+
+def test_https_with_self_signed_certificate(lab: Lab, catalogue: Register) -> None:
+    if "https" not in lab.running:
+        pytest.skip("openssl CLI not available to create a certificate")
+    port = lab.running["https"]
+    catalogue(port, "https-test", tls=True, http=True)
+    for target in (LOCALHOST, Target("localhost", "127.0.0.1")):  # IP and hostname paths
+        result = probe(port, target)
+        assert result.service == "https-test"
+        assert result.tls is not None
+        assert not result.tls.trusted
+        assert result.tls.version in {"TLSv1.2", "TLSv1.3"}
+        error = result.tls.verify_error or ""
+        assert "self" in error
+        assert "signed" in error
+        assert result.http is not None
+        assert result.http.server == "nginx/1.14.0"  # the probe went through TLS
+
+
+def test_https_with_trusted_certificate(
+    lab: Lab, catalogue: Register, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if lab.certificate is None:
+        pytest.skip("openssl CLI not available to create a certificate")
+    context = ssl.create_default_context(cafile=str(lab.certificate))
+    context.check_hostname = False
+    context.verify_flags &= ~ssl.VERIFY_X509_STRICT  # the throwaway lab CA is minimal
+    monkeypatch.setattr(fingerprint_module, "_verifying_context", lambda **_: context)
+    port = lab.running["https"]
+    catalogue(port, "https", tls=True, http=True)
+
+    tls = probe(port).tls
+    assert tls is not None
+    assert tls.trusted
+    assert tls.subject == "siberrecon.lab"
+    assert tls.issuer == "siberrecon.lab"
+    days = tls.days_left()
+    assert days is not None
+    assert 25 <= days <= 30
+    assert tls.summary.startswith(f"{tls.version} · CN=siberrecon.lab · expires ")
+    findings = audit([HostResult(LOCALHOST, [probe(port)])])
+    assert [f.check_id for f in findings] == ["tls-expiring-cert", "version-disclosure"]
+
+
+def test_tls_port_that_speaks_plaintext_falls_back(lab: Lab, catalogue: Register) -> None:
+    port = lab.running["http"]
+    catalogue(port, "https-alt", tls=True, http=True)
+    result = probe(port)
+    assert result.tls is None
+    assert result.http is not None
+    assert result.http.status == 200
+    assert result.service == "https-alt"
