@@ -8,17 +8,25 @@ import pytest
 from rich.console import Console
 
 from siberrecon import __version__
+from siberrecon.audit import audit
 from siberrecon.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_INTERRUPTED, EXIT_OK, main
 from siberrecon.lab import Lab
+from siberrecon.models import PortResult, PortState, ScanReport
+from siberrecon.reporting import write_report
 from siberrecon.scanner import Scanner
 
 FAST = ["--timeout", "0.5"]
 
 
 def run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
+    """Run the CLI and return its exit code, stdout and stderr.
+
+    rich pads table cells and wraps long lines at the console width, so whitespace is
+    collapsed to single spaces: the tests compare text, not layout.
+    """
     code = main(argv)
     captured = capsys.readouterr()
-    return code, captured.out, captured.err
+    return code, " ".join(captured.out.split()), " ".join(captured.err.split())
 
 
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -42,6 +50,7 @@ def test_list_checks(capsys: pytest.CaptureFixture[str]) -> None:
         (["-t", "10.0.0.0/8"], "the limit is"),
         (["-t", "no-such-host.invalid"], "cannot resolve"),
         (["-o", "report.pdf"], "unsupported report format"),
+        (["--baseline", "no-such-baseline.json"], "cannot read"),
     ],
 )
 def test_invalid_input_fails_before_scanning(
@@ -53,7 +62,15 @@ def test_invalid_input_fails_before_scanning(
     assert out == ""  # nothing was scanned
 
 
-@pytest.mark.parametrize("argv", [["--timeout", "0"], ["--timeout", "nan"], ["-w", "0"]])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--timeout", "0"],
+        ["--timeout", "nan"],
+        ["-w", "0"],
+        ["--baseline", "a.json", "--diff", "a.json", "b.json"],  # one comparison at a time
+    ],
+)
 def test_invalid_options_are_rejected_by_argparse(argv: list[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
         main(argv)
@@ -104,6 +121,96 @@ def test_fail_on_threshold(
     code, out, _ = run(["-p", telnet, "--fail-on", threshold, *FAST], capsys)
     assert code == expected
     assert ("--fail-on" in out) == (expected == EXIT_FINDINGS)
+
+
+def test_baseline_reports_changes_and_fails_only_on_new_findings(
+    lab: Lab, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ssh, telnet = (str(lab.running[name]) for name in ("ssh", "telnet"))
+    last = tmp_path / "last.json"
+    assert run(["-p", f"{ssh},{telnet}", "-o", str(last), *FAST], capsys)[0] == EXIT_OK
+
+    # Edit the saved report as if telnet had still been switched off back then.
+    data = json.loads(last.read_text(encoding="utf-8"))
+    host = data["hosts"][0]
+    host["ports"] = [port for port in host["ports"] if port["service"] != "telnet"]
+    data["findings"] = [item for item in data["findings"] if item["service"] != "telnet"]
+    last.write_text(json.dumps(data), encoding="utf-8")
+
+    # The nightly command: compare with last.json, then replace it with this scan.
+    nightly = ["-p", f"{ssh},{telnet}", "--baseline", str(last), "-o", str(last)]
+    nightly += ["--fail-on", "high", *FAST]
+    code, out, _ = run(nightly, capsys)
+    assert code == EXIT_FINDINGS
+    assert f"+ opened 127.0.0.1:{telnet} telnet" in out
+    assert f"+ finding 127.0.0.1:{telnet} HIGH Cleartext remote shell reachable" in out
+    assert "1 port opened · 1 new finding" in out
+    assert "1 new finding(s) at or above 'high'" in out
+
+    # The next night the telnet finding is already in the baseline, so it is not new.
+    code, out, _ = run(nightly, capsys)
+    assert code == EXIT_OK
+    assert "no changes" in out
+
+
+def test_diff_compares_two_saved_reports(
+    sample_report: ScanReport, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = write_report(sample_report, tmp_path / "old.json")
+    sample_report.hosts[0].ports[1] = PortResult(23, PortState.CLOSED, "conn-refused", "telnet")
+    sample_report.findings = audit(sample_report.hosts, now=sample_report.started_at)
+    new = write_report(sample_report, tmp_path / "new.json")
+
+    code, out, _ = run(["--diff", str(old), str(new), "--fail-on", "high"], capsys)
+    assert code == EXIT_OK  # telnet was switched off: something was fixed, nothing is new
+    assert "- closed web.internal:23 telnet" in out
+    assert "- resolved web.internal:23 HIGH Cleartext remote shell reachable" in out
+    assert "1 port closed · 1 finding resolved" in out
+
+    code, out, _ = run(["--diff", str(new), str(old), "--fail-on", "high"], capsys)
+    assert code == EXIT_FINDINGS  # the other way round, telnet appears
+    assert "+ opened web.internal:23 telnet" in out
+
+
+def test_diff_shows_changed_banners_and_what_it_left_out(
+    sample_report: ScanReport, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = write_report(sample_report, tmp_path / "old.json")
+    sample_report.hosts[0].ports[0] = PortResult(
+        22, PortState.OPEN, "syn-ack", "ssh", "SSH-2.0-OpenSSH_9.9"
+    )
+    sample_report.hosts.pop()  # 10.0.0.6 was not scanned this time
+    new = write_report(sample_report, tmp_path / "new.json")
+
+    code, out, _ = run(["--diff", str(old), str(new)], capsys)
+    assert code == EXIT_OK
+    assert "~ changed web.internal:22 ssh · SSH-2.0-OpenSSH_9.6 → ssh · SSH-2.0-OpenSSH_9.9" in out
+    assert "not compared, since only one of the scans probed them: 1 host" in out
+
+
+def test_diff_with_a_scan_without_banners_only_compares_open_ports(
+    sample_report: ScanReport, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = write_report(sample_report, tmp_path / "old.json")
+    sample_report.options["banners"] = False
+    sample_report.hosts[0].ports[0] = PortResult(22, PortState.OPEN, "syn-ack", "ssh")
+    new = write_report(sample_report, tmp_path / "new.json")
+
+    code, out, _ = run(["--diff", str(old), str(new)], capsys)
+    assert code == EXIT_OK
+    assert "no changes" in out  # the missing SSH banner is not reported as a change
+    assert "only opened and closed ports were compared" in out
+
+
+def test_diff_rejects_files_that_are_not_reports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = tmp_path / "notes.json"
+    notes.write_text("{}", encoding="utf-8")
+    code, out, err = run(["--diff", str(notes), str(notes)], capsys)
+    assert code == EXIT_ERROR
+    assert "is not a SiberRecon JSON report" in err
+    assert out == ""
 
 
 def test_unwritable_report_is_an_error(

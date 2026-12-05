@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `--baseline FILE` compares a scan with an earlier JSON report and lists the ports that
+  opened, closed or changed and the findings that are new or resolved. Only hosts and
+  ports that both scans probed are compared.
+- `--diff OLD NEW` compares two saved JSON reports without scanning.
+- With `--baseline` or `--diff`, `--fail-on` counts only new findings.
+
 ## [2.0.0] - 2026-12-02
 
 A rebuild from a single script into a typed, tested Python package.
@@ -74,6 +84,7 @@ A rebuild from a single script into a typed, tested Python package.
 
 - First release: local system information and a sequential TCP connect check of four ports.
 
+[Unreleased]: https://github.com/ogulcantekines/SiberRecon/compare/v2.0.0...HEAD
 [2.0.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.0.0...v1.6.0
 [1.0.0]: https://github.com/ogulcantekines/SiberRecon/releases/tag/v1.0.0

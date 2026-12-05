@@ -31,7 +31,8 @@ CSV, Markdown or a self-contained HTML report.
 - **TLS inspection**: protocol version, cipher, trust, subject, issuer and expiry of certificates.
 - **Security audit**: 21 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
 - **Reports**: JSON for automation, CSV for spreadsheets, Markdown for tickets and wikis, HTML for stakeholders.
-- **CI-friendly**: `--fail-on high` turns findings into a non-zero exit code.
+- **Change detection**: compare a scan with an earlier JSON report (`--baseline`) or two reports with each other (`--diff`) to see which ports opened, closed or changed and which findings are new or resolved.
+- **CI-friendly**: `--fail-on high` turns findings into a non-zero exit code. With a baseline, only new findings count.
 - **No root needed**: a TCP connect scan built on the standard socket API, running on a bounded thread pool with constant memory.
 - **Practice lab included**: `siberrecon-lab` starts mock vulnerable services on 127.0.0.1, so you can try everything without touching a real network.
 
@@ -67,6 +68,8 @@ siberrecon -t 192.168.1.0/24 -p web,remote      # sweep a subnet for web and rem
 siberrecon -t example.com -p 1-1024 -o report.html -o report.json
 siberrecon -t 10.0.0.5 -p- --no-banners         # all 65,535 ports, reachability only
 siberrecon -t staging.internal --fail-on high   # CI gate: exit 1 on high/critical findings
+siberrecon --baseline last.json -o last.json    # what changed since last.json, then update it
+siberrecon --diff monday.json friday.json       # compare two saved JSON reports
 siberrecon --list-checks                        # print every audit check
 ```
 
@@ -79,7 +82,9 @@ siberrecon --list-checks                        # print every audit check
 | `--no-banners` | Reachability only: no probes, banners or TLS inspection | off |
 | `-a, --show-all` | Also list closed and filtered ports | off |
 | `-o, --output FILE` | Write a report: `.json`, `.csv`, `.md`/`.txt`, `.html` (repeatable) | none |
-| `--fail-on SEVERITY` | Exit with code 1 if a finding is at least this severe | off |
+| `--baseline FILE` | Compare the scan with an earlier JSON report and list what changed | none |
+| `--diff OLD NEW` | Compare two JSON reports without scanning, then exit | |
+| `--fail-on SEVERITY` | Exit with code 1 if a finding is at least this severe (with `--baseline` or `--diff`, only new findings count) | off |
 | `--list-checks` | List the built-in audit checks and exit | |
 | `--no-color` | Plain output (the `NO_COLOR` variable is honoured too) | off |
 
@@ -167,6 +172,35 @@ See the full [sample HTML report](docs/sample-report.html) and the matching
 }
 ```
 
+## Comparing scans
+
+A JSON report doubles as a baseline. Compare later scans with it to see what changed:
+
+```bash
+siberrecon -t 10.0.0.0/24 -o last.json                       # first run: save a baseline
+siberrecon -t 10.0.0.0/24 --baseline last.json -o last.json  # later: compare, then update it
+siberrecon --diff monday.json friday.json                    # compare two saved reports
+```
+
+The changes are printed after the usual results. In this example a development server on
+port 9000 was left running since the baseline was saved:
+
+```text
+Changes
+CHANGE      WHERE            WHAT
+────────────────────────────────────────────────────────────────────────────────
++ opened    127.0.0.1:9000   http · 200 OK · SimpleHTTP/0.6 Python/3.14.10
++ finding   127.0.0.1:9000    LOW  Web service without TLS
++ finding   127.0.0.1:9000    INFO  Server header discloses the software version
+
+Compared 2026-12-04 21:00 → 2026-12-05 21:00 · 1 port opened · 2 new findings
+```
+
+- **Ports** can be opened, closed or changed. A changed port answers with a different service or banner, after a version upgrade for example.
+- **Findings** can be new or resolved.
+- **Only what both scans probed is compared.** A narrower scan does not report the ports it skipped as closed, and the output notes what was left out. Hosts are matched by the name they were scanned as, so a server that moves to a new IP address keeps its history. If only one of the scans grabbed banners (the other used `--no-banners`), only opened and closed ports are compared.
+- **Known issues do not fail the build.** With a baseline, `--fail-on` counts only new findings, so a nightly job fails when something new appears rather than every night.
+
 ## How it works
 
 ```mermaid
@@ -177,6 +211,8 @@ flowchart LR
     S --> A["audit.py<br/>21 checks → findings"]
     A --> C["cli.py<br/>rich tables · exit code"]
     A --> R["reporting.py<br/>JSON · CSV · MD · HTML"]
+    R -->|JSON baseline| D["diff.py<br/>opened · closed · new findings"]
+    D --> C
 ```
 
 | Module | Responsibility |
@@ -187,6 +223,7 @@ flowchart LR
 | [`fingerprint.py`](siberrecon/fingerprint.py) | Greetings, protocol probes, banner signatures, TLS inspection, sanitising |
 | [`audit.py`](siberrecon/audit.py) | Declarative checks that turn port results into findings |
 | [`reporting.py`](siberrecon/reporting.py) | JSON, CSV, Markdown and HTML writers |
+| [`diff.py`](siberrecon/diff.py) | Compare two scans: opened, closed and changed ports, new and resolved findings |
 | [`models.py`](siberrecon/models.py) | Dataclasses shared by every layer, with no I/O |
 | [`cli.py`](siberrecon/cli.py) | Argument parsing, progress bar, tables, exit codes |
 | [`lab.py`](siberrecon/lab.py) | Mock services for demos and integration tests |
@@ -198,6 +235,7 @@ flowchart LR
 - **Listen first, then probe.** Many services (SSH, FTP, SMTP, MySQL) announce themselves, so SiberRecon waits briefly for a greeting before sending anything. Known HTTP ports are probed immediately to save that wait. Probes are read-only (`HEAD`, `PING`, `version`).
 - **What a service says beats which port it is on.** A recognised protocol overrides the port's usual assignment (SSH on 2222 is SSH), except that a generic HTTP answer keeps a more specific catalogue name (2375 stays `docker`).
 - **Remote data is hostile input.** Banners are stripped of terminal escape sequences and control characters before they reach the terminal. The HTML report escapes every value and ships a Content-Security-Policy that blocks scripts. CSV cells are protected against spreadsheet formula injection, and Markdown cells are escaped.
+- **The JSON report is the contract between runs.** A comparison reads both sides through the JSON report structure, so a scan that just finished and a report saved weeks ago go through the same code.
 - **Checks are data.** A check is a small declarative record plus, where needed, a rule function. Tests make sure check IDs are unique and every service in an exposure check appears in `--list-checks`.
 - **Thread safety is deliberate.** libc's `getservbyport()` returns static storage, so lookups from scanner threads are serialised with a lock and cached.
 
@@ -205,7 +243,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest --cov                            # 173 tests; integration tests use real sockets against the lab
+pytest --cov                            # 196 tests; integration tests use real sockets against the lab
 ruff check . && ruff format --check .   # lint (including bandit security rules) and formatting
 mypy                                    # strict type checking
 python scripts/render_docs.py           # regenerate docs/demo.svg and the sample reports
@@ -220,7 +258,7 @@ pull request. Dependabot keeps the GitHub Actions and the pinned development too
 - [ ] UDP probes (DNS, SNMP, NTP)
 - [ ] Match identified product versions against known CVEs
 - [ ] Enumerate legacy TLS protocols and weak ciphers
-- [ ] Compare two JSON reports to show what changed between scans
+- [x] Compare two JSON reports to show what changed between scans
 - [ ] PyPI release and container image
 
 ## Project history
