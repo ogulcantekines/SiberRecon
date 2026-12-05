@@ -25,6 +25,7 @@ from rich.text import Text
 
 from siberrecon import __version__
 from siberrecon.audit import all_checks, audit
+from siberrecon.diff import BaselineError, ScanDiff, Snapshot, compare, load_snapshot
 from siberrecon.models import (
     Finding,
     HostResult,
@@ -74,6 +75,8 @@ examples:
   siberrecon -t example.com -p 1-1024 -o report.html -o report.json
   siberrecon -t 10.0.0.5 -p- --no-banners        all 65535 ports, connect only
   siberrecon -t staging.internal --fail-on high  CI gate: exit 1 on high/critical findings
+  siberrecon --baseline last.json -o last.json   what changed since last.json, then update it
+  siberrecon --diff monday.json friday.json      compare two saved JSON reports
 
 port presets: {", ".join(PRESETS)}
 exit codes:   0 ok, 1 --fail-on threshold reached, 2 error, 130 interrupted
@@ -137,12 +140,26 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="write a report: .json, .csv, .md/.txt or .html (repeatable)",
     )
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument(
+        "--baseline",
+        type=Path,
+        metavar="FILE",
+        help="compare the scan with an earlier JSON report and list what changed",
+    )
+    comparison.add_argument(
+        "--diff",
+        nargs=2,
+        type=Path,
+        metavar=("OLD", "NEW"),
+        help="compare two JSON reports without scanning, then exit",
+    )
     parser.add_argument(
         "--fail-on",
         choices=[severity.value for severity in Severity],
         metavar="SEVERITY",
-        help="exit with code 1 if a finding is at least this severe: "
-        + ", ".join(severity.value for severity in Severity),
+        help="exit with code 1 if a finding (with --baseline or --diff: a new finding) "
+        "is at least this severe: " + ", ".join(severity.value for severity in Severity),
     )
     parser.add_argument(
         "--list-checks", action="store_true", help="list the built-in audit checks and exit"
@@ -163,12 +180,18 @@ def main(argv: Sequence[str] | None = None, *, console: Console | None = None) -
         console.print(_checks_table())
         return EXIT_OK
 
+    if args.diff:
+        old, new = args.diff
+        return _diff_reports(console, errors, old, new, fail_on=args.fail_on)
+
     try:
         targets = parse_targets(args.targets or ["127.0.0.1"])
         ports = parse_ports(args.ports)
         for path in args.output or []:
             renderer_for(path)  # reject unsupported formats before a long scan, not after
-    except (TargetError, PortSpecError, ReportError) as exc:
+        # Read the baseline now: a bad file should fail before the scan, and -o may overwrite it.
+        baseline = load_snapshot(args.baseline) if args.baseline else None
+    except (TargetError, PortSpecError, ReportError, BaselineError) as exc:
         errors.print(Text.assemble(("error: ", "bold red"), str(exc)))
         return EXIT_ERROR
 
@@ -197,6 +220,11 @@ def main(argv: Sequence[str] | None = None, *, console: Console | None = None) -
         scanner_host=scanner_context(),
     )
     render_results(console, report, show_all=args.show_all)
+    changes = None
+    if baseline is not None:
+        changes = compare(baseline, Snapshot.from_report(report))
+        console.print()
+        render_changes(console, changes)
 
     status = EXIT_OK
     for path in args.output or []:
@@ -208,17 +236,10 @@ def main(argv: Sequence[str] | None = None, *, console: Console | None = None) -
         else:
             console.print(Text.assemble(("✔ ", "green"), "report written to ", (str(path), "bold")))
 
-    if status == EXIT_OK and args.fail_on:
-        threshold = Severity(args.fail_on)
-        failing = [f for f in report.findings if f.severity.weight >= threshold.weight]
-        if failing:
-            console.print(
-                Text(
-                    f"✘ {len(failing)} finding(s) at or above '{threshold}' (--fail-on)",
-                    style="bold red",
-                )
-            )
-            return EXIT_FINDINGS
+    if status == EXIT_OK:
+        # Findings that the baseline already had are known, so with a baseline only new ones count.
+        gated = report.findings if changes is None else changes.new_findings
+        status = _fail_on(console, gated, args.fail_on, new=changes is not None)
     return status
 
 
@@ -244,6 +265,60 @@ def render_results(console: Console, report: ScanReport, *, show_all: bool = Fal
             "findings describe local reachability.",
             style="dim",
         )
+
+
+def render_changes(console: Console, changes: ScanDiff) -> None:
+    """Print what changed between two scans, then a one-line summary."""
+    if not changes.is_empty:
+        console.print(_changes_table(changes))
+        console.print()
+    console.print(_changes_summary(changes))
+    skipped = [
+        _plural(count, noun)
+        for count, noun in ((changes.uncompared_hosts, "host"), (changes.uncompared_ports, "port"))
+        if count
+    ]
+    if skipped:
+        console.print(
+            f"note: not compared, since only one of the scans probed them: {', '.join(skipped)}",
+            style="dim",
+        )
+    if changes.reachability_only:
+        console.print(
+            "note: only one of the scans grabbed banners (the other used --no-banners), "
+            "so only opened and closed ports were compared.",
+            style="dim",
+        )
+
+
+def _diff_reports(
+    console: Console, errors: Console, old: Path, new: Path, *, fail_on: str | None
+) -> int:
+    """``--diff OLD NEW``: compare two saved JSON reports without scanning."""
+    try:
+        changes = compare(load_snapshot(old), load_snapshot(new))
+    except BaselineError as exc:
+        errors.print(Text.assemble(("error: ", "bold red"), str(exc)))
+        return EXIT_ERROR
+    render_changes(console, changes)
+    return _fail_on(console, changes.new_findings, fail_on, new=True)
+
+
+def _fail_on(
+    console: Console, findings: Sequence[Finding], threshold: str | None, *, new: bool
+) -> int:
+    """EXIT_FINDINGS when a finding reaches the --fail-on threshold, otherwise EXIT_OK."""
+    if threshold is None:
+        return EXIT_OK
+    level = Severity(threshold)
+    failing = [finding for finding in findings if finding.severity.weight >= level.weight]
+    if not failing:
+        return EXIT_OK
+    kind = "new finding(s)" if new else "finding(s)"
+    console.print(
+        Text(f"✘ {len(failing)} {kind} at or above '{level}' (--fail-on)", style="bold red")
+    )
+    return EXIT_FINDINGS
 
 
 def _scan(
@@ -329,11 +404,9 @@ def _findings_table(findings: list[Finding]) -> Table:
     table.add_column("WHERE", style="cyan", no_wrap=True)
     table.add_column("FINDING")
     for finding in findings:
-        address = finding.target.address
-        where = f"[{address}]:{finding.port}" if ":" in address else f"{address}:{finding.port}"
         table.add_row(
-            Text(f" {finding.severity.value.upper()} ", style=SEVERITY_BADGES[finding.severity]),
-            Text(where),
+            _badge(finding.severity),
+            Text(_where(finding.target.address, finding.port)),
             Text.assemble(
                 (finding.title, "bold"),
                 "\n",
@@ -364,6 +437,87 @@ def _summary(report: ScanReport) -> Text:
     return text
 
 
+def _changes_table(changes: ScanDiff) -> Table:
+    table = Table(
+        title="Changes",
+        title_justify="left",
+        title_style="bold",
+        box=box.SIMPLE_HEAD,
+        show_edge=False,
+        pad_edge=False,
+        header_style="bold",
+    )
+    table.add_column("CHANGE", no_wrap=True)
+    table.add_column("WHERE", style="cyan", no_wrap=True)
+    table.add_column("WHAT")
+    for label, style, ports in (
+        ("+ opened", "yellow", changes.opened),
+        ("- closed", "green", changes.closed),
+    ):
+        for port in ports:
+            table.add_row(
+                Text(label, style=style),
+                Text(_where(port.target.host, port.port)),
+                Text(port.summary),
+            )
+    for before, after in changes.changed:
+        table.add_row(
+            Text("~ changed", style="cyan"),
+            Text(_where(after.target.host, after.port)),
+            Text(f"{before.summary} → {after.summary}"),
+        )
+    for label, style, findings in (
+        ("+ finding", "bold red", changes.new_findings),
+        ("- resolved", "green", changes.resolved_findings),
+    ):
+        for finding in findings:
+            table.add_row(
+                Text(label, style=style),
+                Text(_where(finding.target.host, finding.port)),
+                Text.assemble(_badge(finding.severity), " ", finding.title),
+            )
+    return table
+
+
+def _changes_summary(changes: ScanDiff) -> Text:
+    """``Compared 2026-12-04 21:00 → 2026-12-05 21:00 · 1 port opened · 1 new finding``"""
+    text = Text.assemble(
+        ("Compared", "bold"), f" {_moment(changes.since)} → {_moment(changes.until)}"
+    )
+    counts = (
+        (len(changes.opened), "port", " opened"),
+        (len(changes.closed), "port", " closed"),
+        (len(changes.changed), "port", " changed"),
+        (len(changes.new_findings), "new finding", ""),
+        (len(changes.resolved_findings), "finding", " resolved"),
+    )
+    for count, noun, verb in counts:
+        if count:
+            text.append(f" · {_plural(count, noun)}{verb}")
+    if changes.is_empty:
+        text.append(" · ")
+        text.append("no changes", style="green")
+    return text
+
+
+def _badge(severity: Severity) -> Text:
+    return Text(f" {severity.value.upper()} ", style=SEVERITY_BADGES[severity])
+
+
+def _where(host: str, port: int) -> str:
+    """``10.0.0.5:22``; an IPv6 address gets brackets: ``[2001:db8::5]:22``."""
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def _moment(moment: datetime) -> str:
+    """When a scan started, in this machine's time zone, to the minute."""
+    return f"{moment.astimezone():%Y-%m-%d %H:%M}"
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def _host_list(hosts: list[HostResult], limit: int = 8) -> str:
     labels = [host.target.label for host in hosts[:limit]]
     if len(hosts) > limit:
@@ -385,8 +539,7 @@ def _checks_table() -> Table:
     table.add_column("FINDING")
     table.add_column("TRIGGERED BY", style="dim")
     for check, trigger in all_checks():
-        badge = Text(f" {check.severity.value.upper()} ", style=SEVERITY_BADGES[check.severity])
-        table.add_row(badge, check.id, check.title, trigger)
+        table.add_row(_badge(check.severity), check.id, check.title, trigger)
     return table
 
 
