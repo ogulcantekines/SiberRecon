@@ -7,7 +7,23 @@ import time
 import pytest
 
 from siberrecon import lab as lab_module
-from siberrecon.lab import DEFAULT_SERVICES, Lab, MockService, redis_responder
+from siberrecon.lab import (
+    DEFAULT_SERVICES,
+    Lab,
+    MockService,
+    client_hello_version,
+    legacy_tls_reply,
+    redis_responder,
+)
+from siberrecon.tlsprobe import (
+    SSL3,
+    TLS1_0,
+    TLS1_1,
+    Alert,
+    ServerHello,
+    client_hello,
+    parse_server_response,
+)
 
 
 def test_busy_port_is_skipped() -> None:
@@ -32,6 +48,22 @@ def test_tls_services_need_openssl(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_redis_responder() -> None:
     assert redis_responder(b"PING\r\n") == b"+PONG\r\n"
     assert redis_responder(b"GET key\r\n").startswith(b"-ERR")
+
+
+def test_client_hello_version() -> None:
+    assert client_hello_version(client_hello(TLS1_1)) == TLS1_1
+    assert client_hello_version(client_hello(SSL3)) == SSL3
+    assert client_hello_version(b"GET / HTTP/1.1\r\n") is None
+    assert client_hello_version(client_hello(TLS1_0)[:10]) is None
+
+
+def test_legacy_tls_reply_is_read_back_by_the_scanner() -> None:
+    # Two independent implementations, the lab's server side and the scanner's parser,
+    # have to agree on the bytes.
+    accepted = frozenset({TLS1_0, TLS1_1})
+    assert parse_server_response(legacy_tls_reply(TLS1_0, accepted)) == ServerHello(TLS1_0, 0x002F)
+    assert parse_server_response(legacy_tls_reply(TLS1_1, accepted)) == ServerHello(TLS1_1, 0x002F)
+    assert parse_server_response(legacy_tls_reply(SSL3, accepted)) == Alert(2, 70)
 
 
 def test_main_runs_until_interrupted(

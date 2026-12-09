@@ -91,6 +91,7 @@ class TLSInfo:
     subject: str | None = None  # leaf certificate common name (only when trusted)
     issuer: str | None = None
     not_after: datetime | None = None  # expiry date (only when trusted)
+    legacy_protocols: tuple[str, ...] = ()  # SSLv3, TLSv1.0 or TLSv1.1 still accepted
 
     def days_left(self, now: datetime | None = None) -> int | None:
         if self.not_after is None:
@@ -99,7 +100,7 @@ class TLSInfo:
 
     @property
     def summary(self) -> str:
-        """``TLSv1.3 · CN=example.com · expires 2027-03-01``"""
+        """``TLSv1.3 · CN=example.com · expires 2027-03-01 · legacy TLSv1.0``"""
         parts = [self.version or "TLS"]
         if self.trusted:
             if self.subject:
@@ -110,6 +111,8 @@ class TLSInfo:
             parts.append(f"untrusted ({self.verify_error})")
         else:
             parts.append("certificate not verified")
+        if self.legacy_protocols:
+            parts.append(f"legacy {', '.join(self.legacy_protocols)}")
         return " · ".join(parts)
 
 
