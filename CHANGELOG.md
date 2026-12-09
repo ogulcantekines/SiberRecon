@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Legacy TLS detection: every TLS port is asked, with a hand-built ClientHello per version,
+  whether it still accepts SSL 3.0, TLS 1.0 or TLS 1.1. This works although the local OpenSSL
+  no longer speaks those versions. The accepted versions appear in the port details and as
+  `tls.legacy_protocols` in the JSON report.
+- Checks `tls-sslv3` (high) and `tls-deprecated-version` (medium), 23 built-in checks in all.
+- Lab service `legacy-tls` on port 9443: an IIS look-alike that still accepts TLS 1.0 and 1.1.
+
+### Changed
+
+- Each TLS port is probed over three more short connections.
+- Comparing a scan with a baseline written by 2.1.0 or earlier lists the new TLS findings as
+  new findings.
+
 ## [2.1.0] - 2026-12-07
 
 ### Added
@@ -84,6 +101,7 @@ A rebuild from a single script into a typed, tested Python package.
 
 - First release: local system information and a sequential TCP connect check of four ports.
 
+[Unreleased]: https://github.com/ogulcantekines/SiberRecon/compare/v2.1.0...HEAD
 [2.1.0]: https://github.com/ogulcantekines/SiberRecon/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.0.0...v1.6.0
