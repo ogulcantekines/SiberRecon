@@ -105,6 +105,31 @@ def test_tls_checks(tls: TLSInfo, expected: set[str]) -> None:
     assert check_ids(open_port(443, "https", tls=tls)) == expected
 
 
+@pytest.mark.parametrize(
+    ("legacy", "expected"),
+    [
+        ((), set()),
+        (("TLSv1.0",), {"tls-deprecated-version"}),
+        (("TLSv1.0", "TLSv1.1"), {"tls-deprecated-version"}),
+        (("SSLv3",), {"tls-sslv3"}),
+        (("SSLv3", "TLSv1.0"), {"tls-sslv3", "tls-deprecated-version"}),
+    ],
+)
+def test_legacy_tls_version_checks(legacy: tuple[str, ...], expected: set[str]) -> None:
+    tls = TLSInfo("TLSv1.3", trusted=True, legacy_protocols=legacy)
+    assert check_ids(open_port(443, "https", tls=tls)) == expected
+
+
+def test_legacy_tls_details_name_the_versions() -> None:
+    tls = TLSInfo("TLSv1.0", legacy_protocols=("SSLv3", "TLSv1.0", "TLSv1.1"))
+    findings = audit([HostResult(HOST, [open_port(443, "https", tls=tls)])], now=NOW)
+    assert [(f.check_id, f.detail) for f in findings] == [
+        ("tls-sslv3", "SSLv3 accepted"),
+        ("tls-deprecated-version", "TLSv1.0, TLSv1.1 accepted"),
+    ]
+    assert tls.summary == "TLSv1.0 · certificate not verified · legacy SSLv3, TLSv1.0, TLSv1.1"
+
+
 def test_findings_are_sorted_by_severity_then_address() -> None:
     hosts = [
         HostResult(Target("10.0.0.10", "10.0.0.10"), [open_port(23, "telnet")]),

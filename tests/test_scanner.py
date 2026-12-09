@@ -13,8 +13,9 @@ import pytest
 from siberrecon import fingerprint as fingerprint_module
 from siberrecon import scanner as scanner_module
 from siberrecon.audit import audit
-from siberrecon.lab import Lab
+from siberrecon.lab import Lab, MockService
 from siberrecon.models import HostResult, PortResult, PortState, Target
+from siberrecon.tlsprobe import SSL3, TLS1_0
 
 LOCALHOST = Target("127.0.0.1", "127.0.0.1")
 TIMEOUT = 0.5
@@ -146,6 +147,41 @@ def test_https_with_self_signed_certificate(lab: Lab, catalogue: Register) -> No
         assert "signed" in error
         assert result.http is not None
         assert result.http.server == "nginx/1.14.0"  # the probe went through TLS
+        assert result.tls.legacy_protocols == ()  # a real OpenSSL server refuses them all
+
+
+def test_server_that_still_accepts_legacy_tls(lab: Lab, catalogue: Register) -> None:
+    if "legacy-tls" not in lab.running:
+        pytest.skip("openssl CLI not available to create a certificate")
+    port = lab.running["legacy-tls"]
+    catalogue(port, "https-alt", tls=True, http=True)
+    result = probe(port, Target("localhost", "127.0.0.1"))
+    assert result.tls is not None
+    assert result.tls.version in {"TLSv1.2", "TLSv1.3"}  # modern TLS still works
+    assert result.tls.legacy_protocols == ("TLSv1.0", "TLSv1.1")  # SSLv3 refused
+    assert result.details.endswith("legacy TLSv1.0, TLSv1.1")
+    assert result.http is not None
+    assert result.http.server == "Microsoft-IIS/8.5"
+    findings = {f.check_id for f in audit([HostResult(LOCALHOST, [result])])}
+    assert findings == {"tls-deprecated-version", "tls-untrusted-cert", "version-disclosure"}
+
+
+def test_server_that_only_speaks_legacy_tls(catalogue: Register) -> None:
+    # No modern TLS at all: the local OpenSSL cannot talk to it, the hand-built hello can.
+    old = MockService(
+        "old-tls", 0, "SSL 3.0 and TLS 1.0 only", legacy_tls=frozenset({SSL3, TLS1_0})
+    )
+    with Lab([old]) as lab:
+        port = lab.running["old-tls"]
+        catalogue(port, "https-alt", tls=True, http=True)
+        result = probe(port)
+    assert result.state is PortState.OPEN
+    assert result.tls is not None
+    assert result.tls.version == "TLSv1.0"
+    assert result.tls.legacy_protocols == ("SSLv3", "TLSv1.0")
+    assert not result.tls.trusted
+    findings = {f.check_id for f in audit([HostResult(LOCALHOST, [result])])}
+    assert findings == {"tls-sslv3", "tls-deprecated-version"}
 
 
 def test_https_with_trusted_certificate(

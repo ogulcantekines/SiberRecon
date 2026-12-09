@@ -175,10 +175,25 @@ TLS_EXPIRING = Check(
     "TLS certificate expires soon",
     "Renew the certificate before it expires and automate renewal.",
 )
+TLS_SSL3 = Check(
+    "tls-sslv3",
+    Severity.HIGH,
+    "SSL 3.0 is still accepted",
+    "Disable SSL 3.0: it is broken (POODLE) and prohibited by RFC 7568. "
+    "Allow only TLS 1.2 and TLS 1.3.",
+)
+TLS_DEPRECATED = Check(
+    "tls-deprecated-version",
+    Severity.MEDIUM,
+    "Deprecated TLS 1.0 or 1.1 is still accepted",
+    "Disable TLS 1.0 and 1.1, which RFC 8996 deprecates, and allow only TLS 1.2 and TLS 1.3.",
+)
 
 _CONTENT_CHECKS: tuple[tuple[Check, str], ...] = (
     (REDIS_NO_AUTH, "Redis answers PING without credentials"),
+    (TLS_SSL3, "server answers an SSL 3.0 ClientHello with an SSL 3.0 ServerHello"),
     (TLS_EXPIRED, "certificate is past its expiry date"),
+    (TLS_DEPRECATED, "server answers a TLS 1.0 or 1.1 ClientHello in kind"),
     (TLS_UNTRUSTED, "certificate fails verification (self-signed, unknown CA, wrong host)"),
     (CLEARTEXT_HTTP, "web port answers plain HTTP without redirecting to HTTPS"),
     (TLS_EXPIRING, f"trusted certificate expires within {EXPIRY_WARNING_DAYS} days"),
@@ -266,8 +281,23 @@ def _check_tls(port: PortResult, now: datetime) -> Iterator[Observation]:
         yield TLS_EXPIRING, f"expires in {days} days ({tls.not_after:%Y-%m-%d})"
 
 
+def _check_tls_versions(port: PortResult, now: datetime) -> Iterator[Observation]:
+    legacy = port.tls.legacy_protocols if port.tls else ()
+    if "SSLv3" in legacy:
+        yield TLS_SSL3, "SSLv3 accepted"
+    deprecated = [version for version in legacy if version != "SSLv3"]
+    if deprecated:
+        yield TLS_DEPRECATED, f"{', '.join(deprecated)} accepted"
+
+
 def _redirects_to_https(http: HTTPInfo) -> bool:
     return 300 <= http.status < 400 and (http.location or "").lower().startswith("https://")
 
 
-RULES: tuple[Rule, ...] = (_check_exposure, _check_redis_auth, _check_http, _check_tls)
+RULES: tuple[Rule, ...] = (
+    _check_exposure,
+    _check_redis_auth,
+    _check_http,
+    _check_tls,
+    _check_tls_versions,
+)

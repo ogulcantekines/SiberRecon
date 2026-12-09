@@ -11,6 +11,7 @@ The test suite reuses the same mock services on ephemeral ports.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import socket
 import socketserver
@@ -43,6 +44,9 @@ class MockService:
     greeting: bytes = b""  # sent as soon as a client connects
     reply: Responder | None = None  # answer to the client's first message
     tls: bool = False  # wrap the connection in TLS (self-signed certificate)
+    # Legacy versions (0x0300 SSL 3.0, 0x0301 TLS 1.0, 0x0302 TLS 1.1) to pretend to accept.
+    # The local OpenSSL cannot speak them, so their ServerHello is written by hand.
+    legacy_tls: frozenset[int] = frozenset()
 
 
 def http_responder(server: str, extra_headers: str = "") -> Responder:
@@ -60,6 +64,29 @@ def http_responder(server: str, extra_headers: str = "") -> Responder:
 def redis_responder(request: bytes) -> bytes:
     """Behave like a Redis server without a password: PING is answered with PONG."""
     return b"+PONG\r\n" if request.strip().upper() == b"PING" else b"-ERR unknown command\r\n"
+
+
+def client_hello_version(data: bytes) -> int | None:
+    """The protocol version a TLS ClientHello offers, read from its first 11 bytes."""
+    # Record header: type 22 (handshake), version, length. Handshake header: type 1
+    # (ClientHello), length. Then the version the client offers.
+    if len(data) < 11 or data[0] != 0x16 or data[1] != 3 or data[5] != 0x01:
+        return None
+    return int.from_bytes(data[9:11], "big")
+
+
+def legacy_tls_reply(version: int, accepted: frozenset[int]) -> bytes:
+    """Answer a ClientHello for a legacy *version* like a server that accepts *accepted*.
+
+    An accepted version gets a ServerHello for that version (TLS_RSA_WITH_AES_128_CBC_SHA,
+    no session id); any other version gets a fatal protocol_version alert. The handshake
+    ends there, which is as far as a scanner reads.
+    """
+    if version not in accepted:
+        return b"\x15\x03\x01\x00\x02\x02\x46"  # alert record: fatal (2), protocol_version (70)
+    body = version.to_bytes(2, "big") + os.urandom(32) + b"\x00" + b"\x00\x2f" + b"\x00"
+    message = b"\x02" + len(body).to_bytes(3, "big") + body  # ServerHello
+    return b"\x16" + version.to_bytes(2, "big") + len(message).to_bytes(2, "big") + message
 
 
 def mysql_greeting(version: str) -> bytes:
@@ -106,6 +133,14 @@ DEFAULT_SERVICES: tuple[MockService, ...] = (
         "nginx with a self-signed certificate",
         reply=http_responder("nginx/1.14.0"),
         tls=True,
+    ),
+    MockService(
+        "legacy-tls",
+        9443,
+        "IIS still accepting TLS 1.0 and 1.1",
+        reply=http_responder("Microsoft-IIS/8.5", "X-Powered-By: ASP.NET\r\n"),
+        tls=True,
+        legacy_tls=frozenset({0x0301, 0x0302}),
     ),
 )
 
@@ -200,6 +235,11 @@ class _MockHandler(socketserver.BaseRequestHandler):
         service = self.server.service
         connection = self.request
         connection.settimeout(5)
+        if service.legacy_tls:
+            version = _peek_client_hello_version(connection)
+            if version is not None and version < 0x0303:  # older than TLS 1.2
+                connection.sendall(legacy_tls_reply(version, service.legacy_tls))
+                return
         if self.server.tls_context is not None:
             connection = self.server.tls_context.wrap_socket(connection, server_side=True)
         with connection:
@@ -209,6 +249,14 @@ class _MockHandler(socketserver.BaseRequestHandler):
                 request = connection.recv(4096)
                 if request:
                     connection.sendall(service.reply(request))
+
+
+def _peek_client_hello_version(connection: socket.socket) -> int | None:
+    """Look at the start of a ClientHello without consuming it, so TLS can still read it."""
+    try:
+        return client_hello_version(connection.recv(11, socket.MSG_PEEK))
+    except OSError:  # timeout or reset
+        return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -41,6 +41,8 @@ def test_list_checks(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == EXIT_OK
     assert "redis-no-auth" in out
     assert "exposed-docker-api" in out
+    assert "tls-sslv3" in out
+    assert "tls-deprecated-version" in out
 
 
 @pytest.mark.parametrize(

@@ -88,6 +88,7 @@ def test_client_random_is_fresh_and_32_bytes() -> None:
         (b"\x16\x02\x00\x00\x10" + bytes(16), None),  # record version major must be 3
         (b"\x16\x03\x01\x00\x04\x0b\x00\x00\x00", None),  # a Certificate, not a ServerHello
         (server_hello_record(TLS1_0, session_id=bytes(64)), None),  # session ids are <= 32
+        (server_hello_record(TLS1_0, session_id=bytes(16))[:60], None),  # cut before the suite
         (b"", None),
     ],
 )
@@ -101,6 +102,7 @@ def test_parse_server_response(data: bytes, expected: ServerHello | Alert | None
         (Target("example.com", "93.184.215.14"), b"example.com"),
         (Target("bücher.de", "10.0.0.1"), b"xn--bcher-kva.de"),
         (Target("10.0.0.1", "10.0.0.1"), None),  # RFC 6066: no IP addresses in SNI
+        (Target("a" * 64 + ".example", "10.0.0.1"), None),  # DNS labels are <= 63 bytes
     ],
 )
 def test_server_name(target: Target, expected: bytes | None) -> None:
@@ -146,6 +148,16 @@ def test_non_tls_answer_returns_without_waiting() -> None:
         assert time.monotonic() - started < 1
 
 
+def test_silent_or_truncated_answers_mean_no() -> None:
+    client, server = socket.socketpair()
+    with client, server:
+        assert tlsprobe._read_answer(client, timeout=0) is None  # no time left at all
+        assert tlsprobe._read_answer(client, timeout=0.1) is None  # silence until the timeout
+        server.sendall(server_hello_record(TLS1_0)[:20])
+        server.close()  # half a ServerHello, then the connection ends
+        assert tlsprobe._read_answer(client, timeout=2) is None
+
+
 def test_modern_tls_server_refuses_legacy_versions(lab: Lab) -> None:
     if "https" not in lab.running:
         pytest.skip("openssl CLI not available to create a certificate")
@@ -155,6 +167,13 @@ def test_modern_tls_server_refuses_legacy_versions(lab: Lab) -> None:
     ]
     assert all(isinstance(answer, Alert) and answer.level == 2 for answer in answers)
     assert legacy_protocols(LOCALHOST, port, 2) == ()
+
+
+@pytest.mark.parametrize("target", [LOCALHOST, Target("localhost", "127.0.0.1")])  # +/- SNI
+def test_lab_service_that_accepts_legacy_versions(lab: Lab, target: Target) -> None:
+    if "legacy-tls" not in lab.running:
+        pytest.skip("openssl CLI not available to create a certificate")
+    assert legacy_protocols(target, lab.running["legacy-tls"], 2) == ("TLSv1.0", "TLSv1.1")
 
 
 def test_plaintext_and_closed_ports_accept_nothing(lab: Lab, free_port: int) -> None:

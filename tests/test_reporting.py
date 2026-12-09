@@ -36,6 +36,7 @@ def test_json_structure(sample_report: ScanReport) -> None:
     assert web["port_states"] == {"open": 4, "closed": 1, "filtered": 1}
     assert [port["port"] for port in web["ports"]] == [22, 23, 80, 443]
     assert web["ports"][3]["tls"]["trusted"] is False
+    assert web["ports"][3]["tls"]["legacy_protocols"] == []
     assert silent["status"] == "no-response"
     assert data["findings"][0]["severity"] == "high"
     assert data["scan"]["duration_seconds"] == 1.5
