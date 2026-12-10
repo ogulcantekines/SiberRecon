@@ -13,9 +13,9 @@ import pytest
 from siberrecon import fingerprint as fingerprint_module
 from siberrecon import scanner as scanner_module
 from siberrecon.audit import audit
-from siberrecon.lab import Lab, MockService
+from siberrecon.lab import Lab, MockService, OldTLS
 from siberrecon.models import HostResult, PortResult, PortState, Target
-from siberrecon.tlsprobe import SSL3, TLS1_0
+from siberrecon.tlsprobe import SSL3, TLS1_0, TLS1_2
 
 LOCALHOST = Target("127.0.0.1", "127.0.0.1")
 TIMEOUT = 0.5
@@ -147,7 +147,9 @@ def test_https_with_self_signed_certificate(lab: Lab, catalogue: Register) -> No
         assert "signed" in error
         assert result.http is not None
         assert result.http.server == "nginx/1.14.0"  # the probe went through TLS
-        assert result.tls.legacy_protocols == ()  # a real OpenSSL server refuses them all
+        # a real OpenSSL server refuses every legacy version and every weak suite
+        assert result.tls.legacy_protocols == ()
+        assert result.tls.insecure_ciphers == result.tls.weak_ciphers == ()
 
 
 def test_server_that_still_accepts_legacy_tls(lab: Lab, catalogue: Register) -> None:
@@ -159,18 +161,24 @@ def test_server_that_still_accepts_legacy_tls(lab: Lab, catalogue: Register) -> 
     assert result.tls is not None
     assert result.tls.version in {"TLSv1.2", "TLSv1.3"}  # modern TLS still works
     assert result.tls.legacy_protocols == ("TLSv1.0", "TLSv1.1")  # SSLv3 refused
-    assert result.details.endswith("legacy TLSv1.0, TLSv1.1")
+    assert result.tls.weak_ciphers == ("TLS_RSA_WITH_3DES_EDE_CBC_SHA",)
+    assert result.tls.insecure_ciphers == ()
+    assert result.details.endswith("legacy TLSv1.0, TLSv1.1 · 1 weak cipher suite")
     assert result.http is not None
     assert result.http.server == "Microsoft-IIS/8.5"
     findings = {f.check_id for f in audit([HostResult(LOCALHOST, [result])])}
-    assert findings == {"tls-deprecated-version", "tls-untrusted-cert", "version-disclosure"}
+    assert findings == {
+        "tls-deprecated-version",
+        "tls-weak-cipher",
+        "tls-untrusted-cert",
+        "version-disclosure",
+    }
 
 
 def test_server_that_only_speaks_legacy_tls(catalogue: Register) -> None:
     # No modern TLS at all: the local OpenSSL cannot talk to it, the hand-built hello can.
-    old = MockService(
-        "old-tls", 0, "SSL 3.0 and TLS 1.0 only", legacy_tls=frozenset({SSL3, TLS1_0})
-    )
+    old_tls = OldTLS(frozenset({SSL3, TLS1_0}), (0x002F,))  # TLS_RSA_WITH_AES_128_CBC_SHA
+    old = MockService("old-tls", 0, "SSL 3.0 and TLS 1.0 only", old_tls=old_tls)
     with Lab([old]) as lab:
         port = lab.running["old-tls"]
         catalogue(port, "https-alt", tls=True, http=True)
@@ -180,8 +188,25 @@ def test_server_that_only_speaks_legacy_tls(catalogue: Register) -> None:
     assert result.tls.version == "TLSv1.0"
     assert result.tls.legacy_protocols == ("SSLv3", "TLSv1.0")
     assert not result.tls.trusted
+    assert result.tls.weak_ciphers == result.tls.insecure_ciphers == ()  # AES only
     findings = {f.check_id for f in audit([HostResult(LOCALHOST, [result])])}
     assert findings == {"tls-sslv3", "tls-deprecated-version"}
+
+
+def test_server_that_only_offers_bad_cipher_suites(catalogue: Register) -> None:
+    # TLS 1.2, but only an anonymous suite and RC4: the local OpenSSL refuses both.
+    old_tls = OldTLS(frozenset({TLS1_2}), (0x0034, 0x0005))
+    with Lab([MockService("bad-suites", 0, "anonymous AES and RC4", old_tls=old_tls)]) as lab:
+        port = lab.running["bad-suites"]
+        catalogue(port, "https-alt", tls=True, http=True)
+        result = probe(port)
+    assert result.tls is not None
+    assert result.tls.version == "TLSv1.2"
+    assert result.tls.legacy_protocols == ()
+    assert result.tls.insecure_ciphers == ("TLS_DH_anon_WITH_AES_128_CBC_SHA",)
+    assert result.tls.weak_ciphers == ("TLS_RSA_WITH_RC4_128_SHA",)
+    findings = {f.check_id for f in audit([HostResult(LOCALHOST, [result])])}
+    assert findings == {"tls-insecure-cipher", "tls-weak-cipher"}
 
 
 def test_https_with_trusted_certificate(

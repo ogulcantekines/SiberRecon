@@ -12,12 +12,18 @@ All notable changes to this project are documented here. The format follows
   whether it still accepts SSL 3.0, TLS 1.0 or TLS 1.1. This works although the local OpenSSL
   no longer speaks those versions. The accepted versions appear in the port details and as
   `tls.legacy_protocols` in the JSON report.
-- Checks `tls-sslv3` (high) and `tls-deprecated-version` (medium), 23 built-in checks in all.
-- Lab service `legacy-tls` on port 9443: an IIS look-alike that still accepts TLS 1.0 and 1.1.
+- Weak cipher suite detection: every TLS port is offered nothing but insecure suites (NULL,
+  anonymous, export grade, DES) and weak ones (RC4, 3DES) until it refuses. The suites it picks
+  appear as `tls.insecure_ciphers` and `tls.weak_ciphers` in the JSON report.
+- Checks `tls-sslv3` (high), `tls-insecure-cipher` (high), `tls-deprecated-version` (medium)
+  and `tls-weak-cipher` (medium), 25 built-in checks in all.
+- Lab service `legacy-tls` on port 9443: an IIS look-alike that still accepts TLS 1.0, TLS 1.1
+  and 3DES.
 
 ### Changed
 
-- Each TLS port is probed over three more short connections.
+- Each TLS port is probed over four more short connections, plus one for each weak cipher
+  suite it accepts.
 - Comparing a scan with a baseline written by 2.1.0 or earlier lists the new TLS findings as
   new findings.
 

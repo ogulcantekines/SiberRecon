@@ -20,7 +20,7 @@ from typing import Any
 from siberrecon import __version__
 from siberrecon.models import HTTPInfo, Target, TLSInfo
 from siberrecon.ports import lookup, resolve_service
-from siberrecon.tlsprobe import legacy_protocols
+from siberrecon.tlsprobe import legacy_protocols, weak_cipher_suites
 
 MAX_BANNER_LENGTH = 120
 READ_LIMIT = 4096
@@ -83,7 +83,8 @@ def fingerprint(sock: socket.socket, target: Target, port: int, timeout: float) 
     *sock* is the scanner's freshly connected socket. Ports that normally speak
     TLS get a TLS session of their own instead, so the certificate can be
     inspected and the probe travels over the encrypted channel. They are also
-    asked whether they still accept SSL 3.0, TLS 1.0 or TLS 1.1.
+    asked, with hand-built handshakes, whether they still accept SSL 3.0, TLS 1.0
+    or TLS 1.1 and insecure or weak cipher suites.
     """
     known = lookup(port)
     tls: TLSInfo | None = None
@@ -93,9 +94,9 @@ def fingerprint(sock: socket.socket, target: Target, port: int, timeout: float) 
             with stream:
                 found = identify(_converse(stream, target, port, timeout))
             service = resolve_service(port, found.service, tls=True)
-            tls = _with_legacy_protocols(tls, target, port, timeout)
+            tls = _with_handshake_probes(tls, target, port, timeout)
             return Fingerprint(service, found.banner, found.http, tls)
-        tls = _with_legacy_protocols(tls, target, port, timeout)
+        tls = _with_handshake_probes(tls, target, port, timeout)
     found = identify(_converse(sock, target, port, timeout))
     return Fingerprint(resolve_service(port, found.service), found.banner, found.http, tls)
 
@@ -204,21 +205,28 @@ def inspect_tls(
     return _describe(stream, trusted=False, problem=problem), stream
 
 
-def _with_legacy_protocols(
+def _with_handshake_probes(
     tls: TLSInfo | None, target: Target, port: int, timeout: float
 ) -> TLSInfo | None:
-    """Add the legacy versions the server still accepts to what the TLS inspection found.
+    """Add what the hand-built handshakes found to what the TLS inspection found.
 
-    A server that speaks nothing newer than TLS 1.1 fails the inspection, because the
-    local OpenSSL refuses those versions. The legacy probe still reaches it, and then it
-    is the only TLS evidence there is.
+    A server that speaks nothing newer than TLS 1.1, or only weak cipher suites, fails
+    the inspection, because the local OpenSSL refuses those. The hand-built handshakes
+    still reach it, and then they are the only TLS evidence there is.
     """
     legacy = legacy_protocols(target, port, timeout)
-    if not legacy:
+    ciphers = weak_cipher_suites(target, port, timeout)
+    if not legacy and ciphers.version is None:
         return tls
     if tls is None:
-        return TLSInfo(version=legacy[-1], legacy_protocols=legacy)
-    return replace(tls, legacy_protocols=legacy)
+        # The newest version seen: the cipher probe offers TLS 1.2, the others less.
+        tls = TLSInfo(version=ciphers.version or legacy[-1])
+    return replace(
+        tls,
+        legacy_protocols=legacy,
+        insecure_ciphers=ciphers.insecure,
+        weak_ciphers=ciphers.weak,
+    )
 
 
 def _converse(sock: socket.socket, target: Target, port: int, timeout: float) -> bytes:

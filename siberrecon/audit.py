@@ -188,10 +188,26 @@ TLS_DEPRECATED = Check(
     "Deprecated TLS 1.0 or 1.1 is still accepted",
     "Disable TLS 1.0 and 1.1, which RFC 8996 deprecates, and allow only TLS 1.2 and TLS 1.3.",
 )
+TLS_INSECURE_CIPHER = Check(
+    "tls-insecure-cipher",
+    Severity.HIGH,
+    "Insecure TLS cipher suite accepted",
+    "Remove NULL, anonymous, export-grade and DES suites: they encrypt nothing, "
+    "authenticate no one or are broken outright. Prefer ECDHE with AES-GCM or ChaCha20.",
+)
+TLS_WEAK_CIPHER = Check(
+    "tls-weak-cipher",
+    Severity.MEDIUM,
+    "Weak TLS cipher suite accepted",
+    "Remove RC4 (prohibited by RFC 7465) and 3DES (64-bit blocks, Sweet32). "
+    "Prefer ECDHE with AES-GCM or ChaCha20.",
+)
 
 _CONTENT_CHECKS: tuple[tuple[Check, str], ...] = (
     (REDIS_NO_AUTH, "Redis answers PING without credentials"),
     (TLS_SSL3, "server answers an SSL 3.0 ClientHello with an SSL 3.0 ServerHello"),
+    (TLS_INSECURE_CIPHER, "server picks a NULL, anonymous, export or DES suite"),
+    (TLS_WEAK_CIPHER, "server picks an RC4 or 3DES suite"),
     (TLS_EXPIRED, "certificate is past its expiry date"),
     (TLS_DEPRECATED, "server answers a TLS 1.0 or 1.1 ClientHello in kind"),
     (TLS_UNTRUSTED, "certificate fails verification (self-signed, unknown CA, wrong host)"),
@@ -290,6 +306,15 @@ def _check_tls_versions(port: PortResult, now: datetime) -> Iterator[Observation
         yield TLS_DEPRECATED, f"{', '.join(deprecated)} accepted"
 
 
+def _check_tls_ciphers(port: PortResult, now: datetime) -> Iterator[Observation]:
+    if port.tls is None:
+        return
+    if port.tls.insecure_ciphers:
+        yield TLS_INSECURE_CIPHER, f"{', '.join(port.tls.insecure_ciphers)} accepted"
+    if port.tls.weak_ciphers:
+        yield TLS_WEAK_CIPHER, f"{', '.join(port.tls.weak_ciphers)} accepted"
+
+
 def _redirects_to_https(http: HTTPInfo) -> bool:
     return 300 <= http.status < 400 and (http.location or "").lower().startswith("https://")
 
@@ -300,4 +325,5 @@ RULES: tuple[Rule, ...] = (
     _check_http,
     _check_tls,
     _check_tls_versions,
+    _check_tls_ciphers,
 )

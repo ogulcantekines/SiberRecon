@@ -43,6 +43,8 @@ def test_list_checks(capsys: pytest.CaptureFixture[str]) -> None:
     assert "exposed-docker-api" in out
     assert "tls-sslv3" in out
     assert "tls-deprecated-version" in out
+    assert "tls-insecure-cipher" in out
+    assert "tls-weak-cipher" in out
 
 
 @pytest.mark.parametrize(
