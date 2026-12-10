@@ -11,14 +11,15 @@ from siberrecon.lab import (
     DEFAULT_SERVICES,
     Lab,
     MockService,
-    client_hello_version,
-    legacy_tls_reply,
+    OldTLS,
+    parse_client_hello,
     redis_responder,
 )
 from siberrecon.tlsprobe import (
     SSL3,
     TLS1_0,
     TLS1_1,
+    TLS1_2,
     Alert,
     ServerHello,
     client_hello,
@@ -50,20 +51,37 @@ def test_redis_responder() -> None:
     assert redis_responder(b"GET key\r\n").startswith(b"-ERR")
 
 
-def test_client_hello_version() -> None:
-    assert client_hello_version(client_hello(TLS1_1)) == TLS1_1
-    assert client_hello_version(client_hello(SSL3)) == SSL3
-    assert client_hello_version(b"GET / HTTP/1.1\r\n") is None
-    assert client_hello_version(client_hello(TLS1_0)[:10]) is None
+def test_parse_client_hello() -> None:
+    assert parse_client_hello(client_hello(TLS1_1, cipher_suites=[0x002F, 0x000A])) == (
+        TLS1_1,
+        (0x002F, 0x000A),
+    )
+    assert parse_client_hello(client_hello(SSL3, cipher_suites=[0x0005])) == (SSL3, (0x0005,))
+    assert parse_client_hello(b"GET / HTTP/1.1\r\n" * 4) is None
+    assert parse_client_hello(client_hello(TLS1_0)[:45]) is None  # cut before the suites
+    assert parse_client_hello(client_hello(TLS1_0)[:50]) is None  # cut inside the suites
 
 
-def test_legacy_tls_reply_is_read_back_by_the_scanner() -> None:
-    # Two independent implementations, the lab's server side and the scanner's parser,
-    # have to agree on the bytes.
-    accepted = frozenset({TLS1_0, TLS1_1})
-    assert parse_server_response(legacy_tls_reply(TLS1_0, accepted)) == ServerHello(TLS1_0, 0x002F)
-    assert parse_server_response(legacy_tls_reply(TLS1_1, accepted)) == ServerHello(TLS1_1, 0x002F)
-    assert parse_server_response(legacy_tls_reply(SSL3, accepted)) == Alert(2, 70)
+# An old server: TLS 1.0 to 1.2, AES preferred over 3DES.
+OLD_SERVER = OldTLS(frozenset({TLS1_0, TLS1_1, TLS1_2}), (0x002F, 0x000A))
+
+
+@pytest.mark.parametrize(
+    ("version", "offered", "expected"),
+    [
+        (TLS1_2, [0x000A, 0x002F], ServerHello(TLS1_2, 0x002F)),  # the server's preference wins
+        (TLS1_1, [0x000A], ServerHello(TLS1_1, 0x000A)),
+        (0x0304, [0x002F], ServerHello(TLS1_2, 0x002F)),  # newest version both sides know
+        (SSL3, [0x002F], Alert(2, 70)),  # protocol_version: no version in common
+        (TLS1_2, [0x0005], Alert(2, 40)),  # handshake_failure: no suite in common
+    ],
+)
+def test_old_tls_answers_like_an_old_server(
+    version: int, offered: list[int], expected: ServerHello | Alert
+) -> None:
+    # The lab's server side and the scanner's parser are two independent implementations
+    # of the same messages: they have to agree on the bytes.
+    assert parse_server_response(OLD_SERVER.answer(version, offered)) == expected
 
 
 def test_main_runs_until_interrupted(

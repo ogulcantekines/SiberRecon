@@ -264,6 +264,16 @@ def test_lab_service_that_accepts_legacy_versions(lab: Lab, target: Target) -> N
     assert legacy_protocols(target, lab.running["legacy-tls"], 2) == ("TLSv1.0", "TLSv1.1")
 
 
+def test_lab_service_that_accepts_3des(lab: Lab) -> None:
+    if "legacy-tls" not in lab.running:
+        pytest.skip("openssl CLI not available to create a certificate")
+    assert weak_cipher_suites(LOCALHOST, lab.running["legacy-tls"], 2) == CipherSuites(
+        weak=("TLS_RSA_WITH_3DES_EDE_CBC_SHA",), version="TLSv1.2"
+    )
+
+
 def test_plaintext_and_closed_ports_accept_nothing(lab: Lab, free_port: int) -> None:
     assert legacy_protocols(LOCALHOST, lab.running["http"], 0.5) == ()
     assert legacy_protocols(LOCALHOST, free_port, 0.5) == ()
+    assert weak_cipher_suites(LOCALHOST, lab.running["http"], 0.5) == CipherSuites()
+    assert weak_cipher_suites(LOCALHOST, free_port, 0.5) == CipherSuites()

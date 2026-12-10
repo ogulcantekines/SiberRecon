@@ -92,6 +92,8 @@ class TLSInfo:
     issuer: str | None = None
     not_after: datetime | None = None  # expiry date (only when trusted)
     legacy_protocols: tuple[str, ...] = ()  # SSLv3, TLSv1.0 or TLSv1.1 still accepted
+    insecure_ciphers: tuple[str, ...] = ()  # NULL, anonymous, export or DES suites accepted
+    weak_ciphers: tuple[str, ...] = ()  # RC4 or 3DES suites accepted
 
     def days_left(self, now: datetime | None = None) -> int | None:
         if self.not_after is None:
@@ -100,7 +102,7 @@ class TLSInfo:
 
     @property
     def summary(self) -> str:
-        """``TLSv1.3 · CN=example.com · expires 2027-03-01 · legacy TLSv1.0``"""
+        """``TLSv1.2 · CN=example.com · legacy TLSv1.0 · 1 weak cipher suite``"""
         parts = [self.version or "TLS"]
         if self.trusted:
             if self.subject:
@@ -113,6 +115,10 @@ class TLSInfo:
             parts.append("certificate not verified")
         if self.legacy_protocols:
             parts.append(f"legacy {', '.join(self.legacy_protocols)}")
+        if self.insecure_ciphers:
+            parts.append(_count(len(self.insecure_ciphers), "insecure cipher suite"))
+        if self.weak_ciphers:
+            parts.append(_count(len(self.weak_ciphers), "weak cipher suite"))
         return " · ".join(parts)
 
 
@@ -201,3 +207,8 @@ class ScanReport:
         for finding in self.findings:
             counts[finding.severity] += 1
         return counts
+
+
+def _count(number: int, noun: str) -> str:
+    """``1 weak cipher suite``, ``2 weak cipher suites``"""
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"

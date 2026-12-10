@@ -120,6 +120,41 @@ def test_legacy_tls_version_checks(legacy: tuple[str, ...], expected: set[str]) 
     assert check_ids(open_port(443, "https", tls=tls)) == expected
 
 
+@pytest.mark.parametrize(
+    ("insecure", "weak", "expected"),
+    [
+        ((), (), set()),
+        (("TLS_RSA_WITH_NULL_SHA",), (), {"tls-insecure-cipher"}),
+        ((), ("TLS_RSA_WITH_RC4_128_SHA",), {"tls-weak-cipher"}),
+        (
+            ("TLS_RSA_EXPORT_WITH_RC4_40_MD5",),
+            ("TLS_RSA_WITH_3DES_EDE_CBC_SHA",),
+            {"tls-insecure-cipher", "tls-weak-cipher"},
+        ),
+    ],
+)
+def test_cipher_suite_checks(
+    insecure: tuple[str, ...], weak: tuple[str, ...], expected: set[str]
+) -> None:
+    tls = TLSInfo("TLSv1.2", trusted=True, insecure_ciphers=insecure, weak_ciphers=weak)
+    assert check_ids(open_port(443, "https", tls=tls)) == expected
+
+
+def test_cipher_findings_name_the_suites() -> None:
+    tls = TLSInfo(
+        "TLSv1.2",
+        trusted=True,
+        insecure_ciphers=("TLS_DH_anon_WITH_AES_128_CBC_SHA",),
+        weak_ciphers=("TLS_RSA_WITH_RC4_128_SHA", "TLS_RSA_WITH_3DES_EDE_CBC_SHA"),
+    )
+    findings = audit([HostResult(HOST, [open_port(443, "https", tls=tls)])], now=NOW)
+    assert [(f.check_id, f.detail) for f in findings] == [
+        ("tls-insecure-cipher", "TLS_DH_anon_WITH_AES_128_CBC_SHA accepted"),
+        ("tls-weak-cipher", "TLS_RSA_WITH_RC4_128_SHA, TLS_RSA_WITH_3DES_EDE_CBC_SHA accepted"),
+    ]
+    assert tls.summary == "TLSv1.2 · 1 insecure cipher suite · 2 weak cipher suites"
+
+
 def test_legacy_tls_details_name_the_versions() -> None:
     tls = TLSInfo("TLSv1.0", legacy_protocols=("SSLv3", "TLSv1.0", "TLSv1.1"))
     findings = audit([HostResult(HOST, [open_port(443, "https", tls=tls)])], now=NOW)

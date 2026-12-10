@@ -35,6 +35,39 @@ Responder = Callable[[bytes], bytes]
 
 
 @dataclass(frozen=True, slots=True)
+class OldTLS:
+    """The handshake answers of a TLS stack from before TLS 1.3, written by hand.
+
+    The local OpenSSL refuses old protocol versions and weak cipher suites, so it cannot
+    play an old server. This class answers a ClientHello the way such a server would:
+    the newest version both sides know, and the first of its own suites that the client
+    offered. The handshake ends after that answer, which is as far as a scanner reads.
+    """
+
+    versions: frozenset[int]  # wire versions: 0x0300 SSL 3.0 ... 0x0303 TLS 1.2
+    cipher_suites: tuple[int, ...]  # the suites it accepts, in its order of preference
+
+    def answer(self, version: int, offered: Sequence[int]) -> bytes:
+        """A ServerHello, or a fatal alert when nothing is shared."""
+        shared = [known for known in self.versions if known <= version]
+        if not shared:
+            return _alert(70)  # protocol_version
+        suite = next((suite for suite in self.cipher_suites if suite in offered), None)
+        if suite is None:
+            return _alert(40)  # handshake_failure
+        chosen = max(shared)
+        body = (
+            chosen.to_bytes(2, "big")  # the version
+            + os.urandom(32)  # the server random
+            + b"\x00"  # session id: empty
+            + suite.to_bytes(2, "big")  # the cipher suite
+            + b"\x00"  # compression method: null
+        )
+        message = b"\x02" + len(body).to_bytes(3, "big") + body  # ServerHello
+        return b"\x16" + chosen.to_bytes(2, "big") + len(message).to_bytes(2, "big") + message
+
+
+@dataclass(frozen=True, slots=True)
 class MockService:
     """A fake network service: an optional greeting and an optional canned reply."""
 
@@ -44,9 +77,9 @@ class MockService:
     greeting: bytes = b""  # sent as soon as a client connects
     reply: Responder | None = None  # answer to the client's first message
     tls: bool = False  # wrap the connection in TLS (self-signed certificate)
-    # Legacy versions (0x0300 SSL 3.0, 0x0301 TLS 1.0, 0x0302 TLS 1.1) to pretend to accept.
-    # The local OpenSSL cannot speak them, so their ServerHello is written by hand.
-    legacy_tls: frozenset[int] = frozenset()
+    # Answers clients that do not offer TLS 1.3 (old clients and scanners) by hand, like
+    # an old server would. Clients that offer TLS 1.3 get the real TLS above.
+    old_tls: OldTLS | None = None
 
 
 def http_responder(server: str, extra_headers: str = "") -> Responder:
@@ -66,27 +99,27 @@ def redis_responder(request: bytes) -> bytes:
     return b"+PONG\r\n" if request.strip().upper() == b"PING" else b"-ERR unknown command\r\n"
 
 
-def client_hello_version(data: bytes) -> int | None:
-    """The protocol version a TLS ClientHello offers, read from its first 11 bytes."""
-    # Record header: type 22 (handshake), version, length. Handshake header: type 1
-    # (ClientHello), length. Then the version the client offers.
-    if len(data) < 11 or data[0] != 0x16 or data[1] != 3 or data[5] != 0x01:
+def parse_client_hello(data: bytes) -> tuple[int, tuple[int, ...]] | None:
+    """The version and cipher suites a TLS ClientHello offers, or ``None`` for other data."""
+    # Record header (5): type 22 (handshake), version, length. Handshake header (4): type 1
+    # (ClientHello), length. Then the version (2), the client random (32) and the session id.
+    if len(data) < 44 or data[0] != 0x16 or data[1] != 3 or data[5] != 0x01:
         return None
-    return int.from_bytes(data[9:11], "big")
+    suites_at = 44 + data[43]  # skip the session id
+    if len(data) < suites_at + 2:
+        return None
+    suites_end = suites_at + 2 + int.from_bytes(data[suites_at : suites_at + 2], "big")
+    if len(data) < suites_end:
+        return None
+    suites = range(suites_at + 2, suites_end, 2)
+    return int.from_bytes(data[9:11], "big"), tuple(
+        int.from_bytes(data[at : at + 2], "big") for at in suites
+    )
 
 
-def legacy_tls_reply(version: int, accepted: frozenset[int]) -> bytes:
-    """Answer a ClientHello for a legacy *version* like a server that accepts *accepted*.
-
-    An accepted version gets a ServerHello for that version (TLS_RSA_WITH_AES_128_CBC_SHA,
-    no session id); any other version gets a fatal protocol_version alert. The handshake
-    ends there, which is as far as a scanner reads.
-    """
-    if version not in accepted:
-        return b"\x15\x03\x01\x00\x02\x02\x46"  # alert record: fatal (2), protocol_version (70)
-    body = version.to_bytes(2, "big") + os.urandom(32) + b"\x00" + b"\x00\x2f" + b"\x00"
-    message = b"\x02" + len(body).to_bytes(3, "big") + body  # ServerHello
-    return b"\x16" + version.to_bytes(2, "big") + len(message).to_bytes(2, "big") + message
+def _alert(description: int) -> bytes:
+    """A fatal TLS alert record, e.g. 70 (protocol_version) or 40 (handshake_failure)."""
+    return b"\x15\x03\x01\x00\x02\x02" + bytes([description])
 
 
 def mysql_greeting(version: str) -> bytes:
@@ -137,10 +170,14 @@ DEFAULT_SERVICES: tuple[MockService, ...] = (
     MockService(
         "legacy-tls",
         9443,
-        "IIS still accepting TLS 1.0 and 1.1",
+        "IIS still accepting TLS 1.0, TLS 1.1 and 3DES",
         reply=http_responder("Microsoft-IIS/8.5", "X-Powered-By: ASP.NET\r\n"),
         tls=True,
-        legacy_tls=frozenset({0x0301, 0x0302}),
+        old_tls=OldTLS(
+            versions=frozenset({0x0301, 0x0302, 0x0303}),
+            # ECDHE and plain RSA with AES first, TLS_RSA_WITH_3DES_EDE_CBC_SHA last
+            cipher_suites=(0xC014, 0xC013, 0x0035, 0x002F, 0x000A),
+        ),
     ),
 )
 
@@ -235,10 +272,10 @@ class _MockHandler(socketserver.BaseRequestHandler):
         service = self.server.service
         connection = self.request
         connection.settimeout(5)
-        if service.legacy_tls:
-            version = _peek_client_hello_version(connection)
-            if version is not None and version < 0x0303:  # older than TLS 1.2
-                connection.sendall(legacy_tls_reply(version, service.legacy_tls))
+        if service.old_tls is not None:
+            hello = _peek_client_hello(connection)
+            if hello is not None and not _offers_tls13(hello[1]):
+                connection.sendall(service.old_tls.answer(*hello))
                 return
         if self.server.tls_context is not None:
             connection = self.server.tls_context.wrap_socket(connection, server_side=True)
@@ -251,12 +288,17 @@ class _MockHandler(socketserver.BaseRequestHandler):
                     connection.sendall(service.reply(request))
 
 
-def _peek_client_hello_version(connection: socket.socket) -> int | None:
-    """Look at the start of a ClientHello without consuming it, so TLS can still read it."""
+def _peek_client_hello(connection: socket.socket) -> tuple[int, tuple[int, ...]] | None:
+    """Look at a ClientHello without consuming it, so real TLS can still read it."""
     try:
-        return client_hello_version(connection.recv(11, socket.MSG_PEEK))
+        return parse_client_hello(connection.recv(1024, socket.MSG_PEEK))
     except OSError:  # timeout or reset
         return None
+
+
+def _offers_tls13(cipher_suites: Iterable[int]) -> bool:
+    """TLS 1.3 suites are 0x1301-0x1305: only a modern client offers them."""
+    return any(0x1301 <= suite <= 0x1305 for suite in cipher_suites)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
