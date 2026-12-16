@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-16
 
 ### Added
 
@@ -107,7 +107,7 @@ A rebuild from a single script into a typed, tested Python package.
 
 - First release: local system information and a sequential TCP connect check of four ports.
 
-[Unreleased]: https://github.com/ogulcantekines/SiberRecon/compare/v2.1.0...HEAD
+[2.2.0]: https://github.com/ogulcantekines/SiberRecon/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/ogulcantekines/SiberRecon/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.0.0...v1.6.0
