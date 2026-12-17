@@ -99,6 +99,40 @@ def redis_responder(request: bytes) -> bytes:
     return b"+PONG\r\n" if request.strip().upper() == b"PING" else b"-ERR unknown command\r\n"
 
 
+def ssh_kexinit(
+    kex: Sequence[str], host_keys: Sequence[str], ciphers: Sequence[str], macs: Sequence[str]
+) -> bytes:
+    """An SSH_MSG_KEXINIT packet offering these algorithms, as a server sends it unencrypted."""
+    lists = (kex, host_keys, ciphers, ciphers, macs, macs, ("none",), ("none",), (), ())
+    payload = (
+        b"\x14"  # SSH_MSG_KEXINIT
+        + os.urandom(16)  # cookie
+        + b"".join(_name_list(names) for names in lists)
+        + b"\x00"  # first_kex_packet_follows: false
+        + bytes(4)  # reserved
+    )
+    # Packet length, padding length, payload and padding add up to a multiple of 8, with
+    # at least 4 bytes of padding (RFC 4253 section 6).
+    padding = 8 - (5 + len(payload)) % 8
+    if padding < 4:
+        padding += 8
+    body = bytes([padding]) + payload + os.urandom(padding)
+    return len(body).to_bytes(4, "big") + body
+
+
+def ssh_responder(
+    kex: Sequence[str], host_keys: Sequence[str], ciphers: Sequence[str], macs: Sequence[str]
+) -> Responder:
+    """Answer a client's version line with a KEXINIT, like an SSH server does."""
+
+    def respond(request: bytes) -> bytes:
+        if not request.startswith(b"SSH-"):
+            return b"Protocol mismatch.\r\n"
+        return ssh_kexinit(kex, host_keys, ciphers, macs)
+
+    return respond
+
+
 def parse_client_hello(data: bytes) -> tuple[int, tuple[int, ...]] | None:
     """The version and cipher suites a TLS ClientHello offers, or ``None`` for other data."""
     # Record header (5): type 22 (handshake), version, length. Handshake header (4): type 1
@@ -115,6 +149,12 @@ def parse_client_hello(data: bytes) -> tuple[int, tuple[int, ...]] | None:
     return int.from_bytes(data[9:11], "big"), tuple(
         int.from_bytes(data[at : at + 2], "big") for at in suites
     )
+
+
+def _name_list(names: Sequence[str]) -> bytes:
+    """An SSH name-list: a 4-byte length and the comma-separated names."""
+    text = ",".join(names).encode("ascii")
+    return len(text).to_bytes(4, "big") + text
 
 
 def _alert(description: int) -> bytes:
@@ -139,7 +179,38 @@ def mysql_greeting(version: str) -> bytes:
 
 DEFAULT_SERVICES: tuple[MockService, ...] = (
     MockService("ftp", 2121, "vsFTPd 2.3.4, cleartext FTP", greeting=b"220 (vsFTPd 2.3.4)\r\n"),
-    MockService("ssh", 2222, "OpenSSH 7.4", greeting=b"SSH-2.0-OpenSSH_7.4\r\n"),
+    MockService(
+        "ssh",
+        2222,
+        "OpenSSH 7.4 with legacy algorithms enabled",
+        greeting=b"SSH-2.0-OpenSSH_7.4\r\n",
+        reply=ssh_responder(
+            kex=(
+                "curve25519-sha256",
+                "curve25519-sha256@libssh.org",
+                "ecdh-sha2-nistp256",
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group14-sha1",
+                "diffie-hellman-group1-sha1",  # re-enabled for an old client
+            ),
+            host_keys=("ssh-rsa", "rsa-sha2-512", "rsa-sha2-256", "ssh-ed25519"),
+            ciphers=(
+                "chacha20-poly1305@openssh.com",
+                "aes128-ctr",
+                "aes256-ctr",
+                "aes128-gcm@openssh.com",
+                "aes128-cbc",
+                "3des-cbc",
+            ),
+            macs=(
+                "umac-128-etm@openssh.com",
+                "hmac-sha2-256-etm@openssh.com",
+                "hmac-sha2-256",
+                "hmac-sha1",
+                "hmac-md5",
+            ),
+        ),
+    ),
     MockService(
         "telnet",
         2323,

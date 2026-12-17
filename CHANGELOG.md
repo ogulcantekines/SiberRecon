@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- SSH audit: every SSH service is asked for its KEXINIT, the algorithm lists it sends before
+  authentication. Offered algorithms are sorted into insecure ones (none, RC4, DES, MD5 MACs,
+  1024-bit key exchange, DSA host keys) and weak ones (CBC ciphers, SHA-1 group exchange,
+  truncated SHA-1 MACs, ssh-rsa). The lists appear as `ssh` in the JSON report.
+- Checks `ssh-protocol-1` (high), `ssh-insecure-algorithm` (medium) and `ssh-weak-algorithm`
+  (low), 28 built-in checks in all.
+- The lab's SSH service on port 2222 sends a KEXINIT, like an OpenSSH 7.4 server with legacy
+  algorithms re-enabled.
+
+### Changed
+
+- Each SSH port is probed over one more short connection.
+- Comparing a scan with a baseline written by 2.2.0 or earlier lists the new SSH findings as
+  new findings.
+
 ## [2.2.0] - 2026-12-16
 
 ### Added
@@ -107,6 +126,7 @@ A rebuild from a single script into a typed, tested Python package.
 
 - First release: local system information and a sequential TCP connect check of four ports.
 
+[Unreleased]: https://github.com/ogulcantekines/SiberRecon/compare/v2.2.0...HEAD
 [2.2.0]: https://github.com/ogulcantekines/SiberRecon/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/ogulcantekines/SiberRecon/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/ogulcantekines/SiberRecon/compare/v1.6.0...v2.0.0

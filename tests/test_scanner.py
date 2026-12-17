@@ -131,6 +131,28 @@ def test_redis_probe_detects_missing_authentication(lab: Lab, catalogue: Registe
     assert {f.check_id for f in findings} == {"redis-no-auth", "exposed-database"}
 
 
+def test_ssh_algorithms_of_the_lab_server(lab: Lab) -> None:
+    result = probe(lab.running["ssh"])
+    assert result.service == "ssh"
+    assert result.banner == "SSH-2.0-OpenSSH_7.4"
+    assert result.ssh is not None
+    assert "curve25519-sha256" in result.ssh.kex
+    assert result.ssh.insecure == ("diffie-hellman-group1-sha1 (kex)", "hmac-md5 (MAC)")
+    assert result.ssh.weak == ("ssh-rsa (host key)", "aes128-cbc (cipher)", "3des-cbc (cipher)")
+    assert result.details == (
+        "SSH-2.0-OpenSSH_7.4 · 2 insecure SSH algorithms · 3 weak SSH algorithms"
+    )
+    findings = audit([HostResult(LOCALHOST, [result])])
+    assert {f.check_id: f.detail for f in findings} == {
+        "ssh-insecure-algorithm": "diffie-hellman-group1-sha1 (kex), hmac-md5 (MAC) offered",
+        "ssh-weak-algorithm": "ssh-rsa (host key), aes128-cbc (cipher), 3des-cbc (cipher) offered",
+    }
+
+
+def test_only_ssh_services_get_the_ssh_probe(lab: Lab) -> None:
+    assert probe(lab.running["ftp"]).ssh is None
+
+
 def test_https_with_self_signed_certificate(lab: Lab, catalogue: Register) -> None:
     if "https" not in lab.running:
         pytest.skip("openssl CLI not available to create a certificate")

@@ -123,6 +123,33 @@ class TLSInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class SSHInfo:
+    """What an SSH server offers before authentication, read from its KEXINIT message.
+
+    Every list is in the server's order of preference. ``insecure`` and ``weak`` name
+    the offered algorithms that are broken or deprecated, each with its kind, e.g.
+    ``"hmac-md5 (MAC)"``.
+    """
+
+    kex: tuple[str, ...] = ()  # key exchange algorithms
+    host_keys: tuple[str, ...] = ()  # host key (signature) algorithms
+    ciphers: tuple[str, ...] = ()
+    macs: tuple[str, ...] = ()
+    insecure: tuple[str, ...] = ()
+    weak: tuple[str, ...] = ()
+
+    @property
+    def summary(self) -> str:
+        """``1 insecure SSH algorithm · 3 weak SSH algorithms``, or empty when there are none."""
+        parts = []
+        if self.insecure:
+            parts.append(_count(len(self.insecure), "insecure SSH algorithm"))
+        if self.weak:
+            parts.append(_count(len(self.weak), "weak SSH algorithm"))
+        return " · ".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
 class PortResult:
     """Everything learned about one TCP port on one host."""
 
@@ -134,13 +161,16 @@ class PortResult:
     latency_ms: float | None = None  # TCP connect time, open ports only
     http: HTTPInfo | None = None
     tls: TLSInfo | None = None
+    ssh: SSHInfo | None = None
 
     @property
     def details(self) -> str:
-        """One-line description for tables: banner plus TLS summary."""
+        """One-line description for tables: banner plus TLS and SSH summaries."""
         parts = [self.banner] if self.banner else []
         if self.tls is not None:
             parts.append(self.tls.summary)
+        if self.ssh is not None and self.ssh.summary:
+            parts.append(self.ssh.summary)
         return " · ".join(parts)
 
 
