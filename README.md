@@ -29,7 +29,8 @@ CSV, Markdown or a self-contained HTML report.
 - **Three port states with evidence**: open (`syn-ack`), closed (`conn-refused`) and filtered (`no-response`, `host-unreach`).
 - **Service fingerprinting**: reads greetings (SSH, FTP, SMTP, MySQL, VNC, Telnet…) and sends safe, read-only probes (HTTP `HEAD`, Redis `PING`), so services are recognised on non-standard ports too.
 - **TLS inspection**: protocol version, cipher, trust, subject, issuer and expiry of certificates, plus servers that still accept SSL 3.0, TLS 1.0, TLS 1.1 or insecure and weak cipher suites (NULL, anonymous, export grade, DES, RC4, 3DES), found with hand-built handshakes.
-- **Security audit**: 25 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
+- **SSH audit**: reads the algorithms an SSH server offers before authentication and flags broken and deprecated ones (RC4, DES, MD5, 1024-bit key exchange, CBC, ssh-rsa), plus protocol 1 support.
+- **Security audit**: 28 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
 - **Reports**: JSON for automation, CSV for spreadsheets, Markdown for tickets and wikis, HTML for stakeholders.
 - **Change detection**: compare a scan with an earlier JSON report (`--baseline`) or two reports with each other (`--diff`) to see which ports opened, closed or changed and which findings are new or resolved.
 - **CI-friendly**: `--fail-on high` turns findings into a non-zero exit code. With a baseline, only new findings count.
@@ -119,6 +120,7 @@ Presets mix freely with numbers: `-p web,db,2222`.
 | high | `exposed-kubelet` | Kubelet API reachable | kubelet |
 | high | `exposed-vnc` | VNC remote desktop reachable | vnc |
 | high | `exposed-x11` | X11 display server reachable | x11 |
+| high | `ssh-protocol-1` | SSH protocol 1 is still supported | version line `SSH-1.x` |
 | high | `tls-expired-cert` | TLS certificate has expired | certificate past its expiry date |
 | high | `tls-insecure-cipher` | Insecure TLS cipher suite accepted | server picks a NULL, anonymous, export or DES suite |
 | high | `tls-sslv3` | SSL 3.0 is still accepted | server answers an SSL 3.0 ClientHello in kind |
@@ -128,12 +130,14 @@ Presets mix freely with numbers: `-p web,db,2222`.
 | medium | `exposed-rdp` | Remote Desktop (RDP) reachable | rdp |
 | medium | `exposed-rpcbind` | RPC portmapper reachable | rpcbind |
 | medium | `exposed-smb` | Windows file sharing (SMB/NetBIOS) reachable | smb, netbios-ssn |
+| medium | `ssh-insecure-algorithm` | SSH server offers insecure algorithms | KEXINIT lists none, RC4, DES, MD5, 1024-bit key exchange or DSA |
 | medium | `tls-deprecated-version` | Deprecated TLS 1.0 or 1.1 is still accepted | server answers a TLS 1.0 or 1.1 ClientHello in kind |
 | medium | `tls-untrusted-cert` | TLS certificate is not trusted | self-signed, unknown CA or wrong hostname |
 | medium | `tls-weak-cipher` | Weak TLS cipher suite accepted | server picks an RC4 or 3DES suite |
 | medium | `weak-vpn-pptp` | PPTP VPN relies on broken cryptography | pptp |
 | low | `cleartext-http` | Web service without TLS | plain HTTP without a redirect to HTTPS |
 | low | `cleartext-ldap` | LDAP reachable without TLS | ldap |
+| low | `ssh-weak-algorithm` | SSH server offers weak algorithms | KEXINIT lists CBC ciphers, SHA-1 group exchange, truncated SHA-1 MACs or ssh-rsa |
 | low | `tls-expiring-cert` | TLS certificate expires soon | trusted certificate expiring within 30 days |
 | info | `version-disclosure` | Server header discloses the software version | version number in `Server` / `X-Powered-By` |
 
@@ -173,7 +177,8 @@ See the full [sample HTML report](docs/sample-report.html) and the matching
     "verify_error": "self-signed certificate",
     "subject": null, "issuer": null, "not_after": null,
     "legacy_protocols": [], "insecure_ciphers": [], "weak_ciphers": [], "days_left": null
-  }
+  },
+  "ssh": null
 }
 ```
 
@@ -212,8 +217,8 @@ Compared 2026-12-04 21:00 → 2026-12-05 21:00 · 1 port opened · 2 new finding
 flowchart LR
     T["targets.py<br/>IP · hostname · CIDR"] --> S
     P["ports.py<br/>ranges · presets · catalogue"] --> S
-    S["scanner.py<br/>bounded thread pool<br/>TCP connect"] <-->|open port| F["fingerprint.py<br/>greetings · probes · TLS"]
-    S --> A["audit.py<br/>25 checks → findings"]
+    S["scanner.py<br/>bounded thread pool<br/>TCP connect"] <-->|open port| F["fingerprint.py<br/>greetings · probes · TLS · SSH"]
+    S --> A["audit.py<br/>28 checks → findings"]
     A --> C["cli.py<br/>rich tables · exit code"]
     A --> R["reporting.py<br/>JSON · CSV · MD · HTML"]
     R -->|JSON baseline| D["diff.py<br/>opened · closed · new findings"]
@@ -226,6 +231,7 @@ flowchart LR
 | [`ports.py`](siberrecon/ports.py) | Port specification grammar, presets, service catalogue, service naming |
 | [`scanner.py`](siberrecon/scanner.py) | TCP connect probes on a bounded `ThreadPoolExecutor` |
 | [`fingerprint.py`](siberrecon/fingerprint.py) | Greetings, protocol probes, banner signatures, TLS inspection, sanitising |
+| [`sshprobe.py`](siberrecon/sshprobe.py) | The algorithm lists an SSH server sends before authentication (KEXINIT), sorted into insecure and weak |
 | [`tlsprobe.py`](siberrecon/tlsprobe.py) | Hand-built ClientHellos that find servers still accepting SSL 3.0, TLS 1.0, TLS 1.1 or weak cipher suites |
 | [`audit.py`](siberrecon/audit.py) | Declarative checks that turn port results into findings |
 | [`reporting.py`](siberrecon/reporting.py) | JSON, CSV, Markdown and HTML writers |
@@ -241,6 +247,7 @@ flowchart LR
 - **Listen first, then probe.** Many services (SSH, FTP, SMTP, MySQL) announce themselves, so SiberRecon waits briefly for a greeting before sending anything. Known HTTP ports are probed immediately to save that wait. Probes are read-only (`HEAD`, `PING`, `version`).
 - **What a service says beats which port it is on.** A recognised protocol overrides the port's usual assignment (SSH on 2222 is SSH), except that a generic HTTP answer keeps a more specific catalogue name (2375 stays `docker`).
 - **Legacy TLS is tested with hand-built handshakes.** Current OpenSSL builds refuse SSL 3.0, TLS 1.0, TLS 1.1 and suites such as RC4, 3DES or NULL, so asking the local `ssl` module would only report what the scanning machine allows. SiberRecon writes its own ClientHello, sends it over a plain socket and reads the first record of the answer. For each old version, only a ServerHello for exactly that version counts. For cipher suites, the hello offers nothing but insecure and weak ones; each suite the server picks is left out of the next offer until it refuses, so a server that accepts none costs a single connection. The handshake is never completed.
+- **SSH is judged by what the server announces.** Before any encryption starts, an SSH server lists the algorithms it supports in its KEXINIT. SiberRecon sends its version line, reads that list and hangs up without sending a KEXINIT of its own, so no key exchange starts and nothing is authenticated. In SSH the client's preference decides which algorithm is used, so an offered weak algorithm only matters with an old or misconfigured client. That is why these findings rank below their TLS counterparts.
 - **Remote data is hostile input.** Banners are stripped of terminal escape sequences and control characters before they reach the terminal. The HTML report escapes every value and ships a Content-Security-Policy that blocks scripts. CSV cells are protected against spreadsheet formula injection, and Markdown cells are escaped.
 - **The JSON report is the contract between runs.** A comparison reads both sides through the JSON report structure, so a scan that just finished and a report saved weeks ago go through the same code.
 - **Checks are data.** A check is a small declarative record plus, where needed, a rule function. Tests make sure check IDs are unique and every service in an exposure check appears in `--list-checks`.
@@ -250,7 +257,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest --cov                            # 251 tests; integration tests use real sockets against the lab
+pytest --cov                            # 282 tests; integration tests use real sockets against the lab
 ruff check . && ruff format --check .   # lint (including bandit security rules) and formatting
 mypy                                    # strict type checking
 python scripts/render_docs.py           # regenerate docs/demo.svg and the sample reports
@@ -265,6 +272,8 @@ pull request. Dependabot keeps the GitHub Actions and the pinned development too
 - [ ] UDP probes (DNS, SNMP, NTP)
 - [ ] Match identified product versions against known CVEs
 - [x] Enumerate legacy TLS protocols and weak ciphers
+- [x] Audit the algorithms SSH servers offer
+- [ ] Check HTTP security headers (HSTS, CSP, X-Frame-Options...)
 - [x] Compare two JSON reports to show what changed between scans
 - [ ] PyPI release and container image
 
