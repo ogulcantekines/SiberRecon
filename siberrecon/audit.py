@@ -195,6 +195,27 @@ TLS_INSECURE_CIPHER = Check(
     "Remove NULL, anonymous, export-grade and DES suites: they encrypt nothing, "
     "authenticate no one or are broken outright. Prefer ECDHE with AES-GCM or ChaCha20.",
 )
+SSH_PROTOCOL_1 = Check(
+    "ssh-protocol-1",
+    Severity.HIGH,
+    "SSH protocol 1 is still supported",
+    "Disable protocol 1 or upgrade the server: its design flaws allow session hijacking "
+    "and decryption, and current OpenSSH releases no longer support it.",
+)
+SSH_INSECURE = Check(
+    "ssh-insecure-algorithm",
+    Severity.MEDIUM,
+    "SSH server offers insecure algorithms",
+    "Remove them from KexAlgorithms, HostKeyAlgorithms, Ciphers and MACs in sshd_config. "
+    "They protect nothing or can be broken, and an old client may still pick them.",
+)
+SSH_WEAK = Check(
+    "ssh-weak-algorithm",
+    Severity.LOW,
+    "SSH server offers weak algorithms",
+    "Remove CBC ciphers, SHA-1 group exchange, truncated SHA-1 MACs and ssh-rsa signatures "
+    "from sshd_config; current OpenSSH defaults offer none of them.",
+)
 TLS_WEAK_CIPHER = Check(
     "tls-weak-cipher",
     Severity.MEDIUM,
@@ -208,6 +229,9 @@ _CONTENT_CHECKS: tuple[tuple[Check, str], ...] = (
     (TLS_SSL3, "server answers an SSL 3.0 ClientHello with an SSL 3.0 ServerHello"),
     (TLS_INSECURE_CIPHER, "server picks a NULL, anonymous, export or DES suite"),
     (TLS_WEAK_CIPHER, "server picks an RC4 or 3DES suite"),
+    (SSH_PROTOCOL_1, "SSH version line SSH-1.x: protocol 1 is supported"),
+    (SSH_INSECURE, "KEXINIT lists none, RC4, DES, MD5, 1024-bit key exchange or DSA"),
+    (SSH_WEAK, "KEXINIT lists CBC ciphers, SHA-1 group exchange, truncated MACs or ssh-rsa"),
     (TLS_EXPIRED, "certificate is past its expiry date"),
     (TLS_DEPRECATED, "server answers a TLS 1.0 or 1.1 ClientHello in kind"),
     (TLS_UNTRUSTED, "certificate fails verification (self-signed, unknown CA, wrong host)"),
@@ -315,6 +339,19 @@ def _check_tls_ciphers(port: PortResult, now: datetime) -> Iterator[Observation]
         yield TLS_WEAK_CIPHER, f"{', '.join(port.tls.weak_ciphers)} accepted"
 
 
+def _check_ssh(port: PortResult, now: datetime) -> Iterator[Observation]:
+    if port.service != "ssh":
+        return
+    version = (port.banner or "").split(" ")[0]  # e.g. "SSH-1.99-OpenSSH_3.9p1"
+    if version.startswith("SSH-1."):
+        yield SSH_PROTOCOL_1, f"server announces {version}"
+    if port.ssh is not None:
+        if port.ssh.insecure:
+            yield SSH_INSECURE, f"{', '.join(port.ssh.insecure)} offered"
+        if port.ssh.weak:
+            yield SSH_WEAK, f"{', '.join(port.ssh.weak)} offered"
+
+
 def _redirects_to_https(http: HTTPInfo) -> bool:
     return 300 <= http.status < 400 and (http.location or "").lower().startswith("https://")
 
@@ -326,4 +363,5 @@ RULES: tuple[Rule, ...] = (
     _check_tls,
     _check_tls_versions,
     _check_tls_ciphers,
+    _check_ssh,
 )

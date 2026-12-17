@@ -14,7 +14,10 @@ from siberrecon.lab import (
     OldTLS,
     parse_client_hello,
     redis_responder,
+    ssh_kexinit,
+    ssh_responder,
 )
+from siberrecon.sshprobe import KexInit, parse_kexinit
 from siberrecon.tlsprobe import (
     SSL3,
     TLS1_0,
@@ -49,6 +52,29 @@ def test_tls_services_need_openssl(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_redis_responder() -> None:
     assert redis_responder(b"PING\r\n") == b"+PONG\r\n"
     assert redis_responder(b"GET key\r\n").startswith(b"-ERR")
+
+
+def test_ssh_kexinit_is_read_back_by_the_scanner() -> None:
+    packet = ssh_kexinit(("curve25519-sha256",), ("ssh-ed25519",), ("aes128-ctr",), ("hmac-md5",))
+    length, padding = int.from_bytes(packet[:4], "big"), packet[4]
+    assert len(packet) == 4 + length
+    assert len(packet) % 8 == 0  # RFC 4253: a multiple of the cipher block size, at least 8
+    assert padding >= 4
+    assert parse_kexinit(packet[5 : 4 + length - padding]) == KexInit(
+        kex=("curve25519-sha256",),
+        host_keys=("ssh-ed25519",),
+        ciphers=("aes128-ctr",),
+        macs=("hmac-md5",),
+        compression=("none",),
+    )
+
+
+def test_ssh_responder_answers_only_a_version_line() -> None:
+    respond = ssh_responder(
+        ("curve25519-sha256",), ("ssh-ed25519",), ("aes128-ctr",), ("hmac-sha2-256",)
+    )
+    assert respond(b"GET / HTTP/1.1\r\n\r\n") == b"Protocol mismatch.\r\n"
+    assert respond(b"SSH-2.0-client\r\n")[5] == 20  # SSH_MSG_KEXINIT
 
 
 def test_parse_client_hello() -> None:

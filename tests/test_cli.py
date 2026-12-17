@@ -45,6 +45,8 @@ def test_list_checks(capsys: pytest.CaptureFixture[str]) -> None:
     assert "tls-deprecated-version" in out
     assert "tls-insecure-cipher" in out
     assert "tls-weak-cipher" in out
+    for check in ("ssh-protocol-1", "ssh-insecure-algorithm", "ssh-weak-algorithm"):
+        assert check in out
 
 
 @pytest.mark.parametrize(

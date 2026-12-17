@@ -11,6 +11,7 @@ from siberrecon.models import (
     PortResult,
     PortState,
     Severity,
+    SSHInfo,
     Target,
     TLSInfo,
 )
@@ -153,6 +154,31 @@ def test_cipher_findings_name_the_suites() -> None:
         ("tls-weak-cipher", "TLS_RSA_WITH_RC4_128_SHA, TLS_RSA_WITH_3DES_EDE_CBC_SHA accepted"),
     ]
     assert tls.summary == "TLSv1.2 · 1 insecure cipher suite · 2 weak cipher suites"
+
+
+@pytest.mark.parametrize(
+    ("port", "expected"),
+    [
+        (open_port(22, "ssh", banner="SSH-2.0-OpenSSH_9.6", ssh=SSHInfo()), set()),
+        (open_port(22, "ssh", banner="SSH-1.99-OpenSSH_3.9p1"), {"ssh-protocol-1"}),
+        (open_port(22, "ssh", banner="SSH-1.5-1.2.27"), {"ssh-protocol-1"}),
+        (
+            open_port(22, "ssh", ssh=SSHInfo(insecure=("arcfour (cipher)",))),
+            {"ssh-insecure-algorithm"},
+        ),
+        (open_port(22, "ssh", ssh=SSHInfo(weak=("aes128-cbc (cipher)",))), {"ssh-weak-algorithm"}),
+        (open_port(2222, "unknown", banner="SSH-1.5-x"), set()),  # not recognised as SSH
+    ],
+)
+def test_ssh_checks(port: PortResult, expected: set[str]) -> None:
+    assert check_ids(port) == expected
+
+
+def test_ssh_protocol_1_names_the_version_line() -> None:
+    port = open_port(22, "ssh", banner="SSH-1.99-OpenSSH_3.9p1 FreeBSD")
+    (finding,) = audit([HostResult(HOST, [port])], now=NOW)
+    assert finding.detail == "server announces SSH-1.99-OpenSSH_3.9p1"
+    assert finding.severity is Severity.HIGH
 
 
 def test_legacy_tls_details_name_the_versions() -> None:

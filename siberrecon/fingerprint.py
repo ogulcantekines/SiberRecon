@@ -18,8 +18,9 @@ from functools import cache
 from typing import Any
 
 from siberrecon import __version__
-from siberrecon.models import HTTPInfo, Target, TLSInfo
+from siberrecon.models import HTTPInfo, SSHInfo, Target, TLSInfo
 from siberrecon.ports import lookup, resolve_service
+from siberrecon.sshprobe import ssh_algorithms
 from siberrecon.tlsprobe import legacy_protocols, weak_cipher_suites
 
 MAX_BANNER_LENGTH = 120
@@ -75,6 +76,7 @@ class Fingerprint:
     banner: str | None = None
     http: HTTPInfo | None = None
     tls: TLSInfo | None = None
+    ssh: SSHInfo | None = None
 
 
 def fingerprint(sock: socket.socket, target: Target, port: int, timeout: float) -> Fingerprint:
@@ -84,7 +86,8 @@ def fingerprint(sock: socket.socket, target: Target, port: int, timeout: float) 
     TLS get a TLS session of their own instead, so the certificate can be
     inspected and the probe travels over the encrypted channel. They are also
     asked, with hand-built handshakes, whether they still accept SSL 3.0, TLS 1.0
-    or TLS 1.1 and insecure or weak cipher suites.
+    or TLS 1.1 and insecure or weak cipher suites. SSH services are asked which
+    algorithms they offer.
     """
     known = lookup(port)
     tls: TLSInfo | None = None
@@ -98,7 +101,9 @@ def fingerprint(sock: socket.socket, target: Target, port: int, timeout: float) 
             return Fingerprint(service, found.banner, found.http, tls)
         tls = _with_handshake_probes(tls, target, port, timeout)
     found = identify(_converse(sock, target, port, timeout))
-    return Fingerprint(resolve_service(port, found.service), found.banner, found.http, tls)
+    service = resolve_service(port, found.service)
+    ssh = ssh_algorithms(target, port, timeout) if service == "ssh" else None
+    return Fingerprint(service, found.banner, found.http, tls, ssh)
 
 
 def identify(data: bytes) -> Identification:

@@ -128,6 +128,7 @@ def _port_dict(port: PortResult) -> dict[str, Any]:
         "latency_ms": port.latency_ms,
         "http": asdict(port.http) if port.http else None,
         "tls": tls,
+        "ssh": asdict(port.ssh) if port.ssh else None,
     }
 
 

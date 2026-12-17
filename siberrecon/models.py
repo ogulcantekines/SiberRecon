@@ -161,13 +161,16 @@ class PortResult:
     latency_ms: float | None = None  # TCP connect time, open ports only
     http: HTTPInfo | None = None
     tls: TLSInfo | None = None
+    ssh: SSHInfo | None = None
 
     @property
     def details(self) -> str:
-        """One-line description for tables: banner plus TLS summary."""
+        """One-line description for tables: banner plus TLS and SSH summaries."""
         parts = [self.banner] if self.banner else []
         if self.tls is not None:
             parts.append(self.tls.summary)
+        if self.ssh is not None and self.ssh.summary:
+            parts.append(self.ssh.summary)
         return " · ".join(parts)
 
 

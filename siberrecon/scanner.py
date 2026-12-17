@@ -96,6 +96,7 @@ class Scanner:
                         latency,
                         found.http,
                         found.tls,
+                        found.ssh,
                     )
         return PortResult(port, PortState.OPEN, "syn-ack", service_name(port), latency_ms=latency)
 
