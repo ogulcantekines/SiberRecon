@@ -32,6 +32,10 @@ _ESCAPE_SEQUENCE = re.compile(
 )
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f�]")
 _STATUS_LINE = re.compile(r"HTTP/\d(?:\.\d)?\s+(\d{3})\b[ \t]*(.*)")
+# RFC 6797 section 6.1.1: max-age = delta-seconds, optionally quoted. Ten digits are
+# more than three centuries; a longer number is not a real setting.
+_HSTS_MAX_AGE = re.compile(r'(?:^|;)\s*max-age\s*=\s*"?(\d{1,10})"?\s*(?:;|$)', re.IGNORECASE)
+_MEDIA_TYPE = re.compile(r"[a-z0-9.+-]+/[a-z0-9.+-]+")
 # Telnet commands: IAC SB ... IAC SE, IAC WILL/WONT/DO/DONT <option>, or IAC <command>.
 # Option codes are arbitrary bytes, many of them printable, so they must go before decoding.
 _TELNET_COMMAND = re.compile(rb"\xff(?:\xfa.*?\xff\xf0|[\xfb-\xfe].|[\xf0-\xff])", re.DOTALL)
@@ -136,7 +140,7 @@ def sanitize(data: bytes | str | None, limit: int = MAX_BANNER_LENGTH) -> str | 
 
 
 def parse_http(data: bytes) -> HTTPInfo | None:
-    """Parse the status line and a few telling headers of an HTTP response."""
+    """Parse the status line, a few telling headers and the security headers."""
     head = data.split(b"\r\n\r\n", 1)[0].decode("latin-1")
     lines = head.splitlines()
     match = _STATUS_LINE.match(lines[0]) if lines else None
@@ -153,7 +157,30 @@ def parse_http(data: bytes) -> HTTPInfo | None:
         server=sanitize(headers.get("server")),
         powered_by=sanitize(headers.get("x-powered-by")),
         location=sanitize(headers.get("location")),
+        content_type=_media_type(headers.get("content-type")),
+        hsts_max_age=_hsts_max_age(headers.get("strict-transport-security")),
+        csp="content-security-policy" in headers,
+        frame_protection=(
+            headers.get("x-frame-options", "").strip().lower() in ("deny", "sameorigin")
+            or "frame-ancestors" in headers.get("content-security-policy", "").lower()
+        ),
+        nosniff=headers.get("x-content-type-options", "").strip().lower() == "nosniff",
     )
+
+
+def _media_type(value: str | None) -> str | None:
+    """``text/html`` out of ``text/html; charset=UTF-8``; ``None`` for anything else."""
+    media_type = (value or "").split(";")[0].strip().lower()
+    return media_type if _MEDIA_TYPE.fullmatch(media_type) else None
+
+
+def _hsts_max_age(value: str | None) -> int | None:
+    """The max-age of a Strict-Transport-Security header: ``None`` without the header,
+    0 when it has no valid max-age (browsers then ignore it)."""
+    if value is None:
+        return None
+    match = _HSTS_MAX_AGE.search(value)
+    return int(match[1]) if match else 0
 
 
 def parse_mysql(data: bytes) -> str | None:
