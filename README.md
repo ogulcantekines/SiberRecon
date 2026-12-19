@@ -30,7 +30,8 @@ CSV, Markdown or a self-contained HTML report.
 - **Service fingerprinting**: reads greetings (SSH, FTP, SMTP, MySQL, VNC, Telnet…) and sends safe, read-only probes (HTTP `HEAD`, Redis `PING`), so services are recognised on non-standard ports too.
 - **TLS inspection**: protocol version, cipher, trust, subject, issuer and expiry of certificates, plus servers that still accept SSL 3.0, TLS 1.0, TLS 1.1 or insecure and weak cipher suites (NULL, anonymous, export grade, DES, RC4, 3DES), found with hand-built handshakes.
 - **SSH audit**: reads the algorithms an SSH server offers before authentication and flags broken and deprecated ones (RC4, DES, MD5, 1024-bit key exchange, CBC, ssh-rsa), plus protocol 1 support.
-- **Security audit**: 28 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
+- **HTTP security headers**: flags HTTPS without lasting HSTS and HTML pages without a Content-Security-Policy, anti-framing or `nosniff`, from the same request that identifies the server.
+- **Security audit**: 29 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
 - **Reports**: JSON for automation, CSV for spreadsheets, Markdown for tickets and wikis, HTML for stakeholders.
 - **Change detection**: compare a scan with an earlier JSON report (`--baseline`) or two reports with each other (`--diff`) to see which ports opened, closed or changed and which findings are new or resolved.
 - **CI-friendly**: `--fail-on high` turns findings into a non-zero exit code. With a baseline, only new findings count.
@@ -137,6 +138,7 @@ Presets mix freely with numbers: `-p web,db,2222`.
 | medium | `weak-vpn-pptp` | PPTP VPN relies on broken cryptography | pptp |
 | low | `cleartext-http` | Web service without TLS | plain HTTP without a redirect to HTTPS |
 | low | `cleartext-ldap` | LDAP reachable without TLS | ldap |
+| low | `http-security-headers` | HTTP security headers missing or weak | HTTPS without lasting HSTS, or an HTML page without CSP, anti-framing or nosniff |
 | low | `ssh-weak-algorithm` | SSH server offers weak algorithms | KEXINIT lists CBC ciphers, SHA-1 group exchange, truncated SHA-1 MACs or ssh-rsa |
 | low | `tls-expiring-cert` | TLS certificate expires soon | trusted certificate expiring within 30 days |
 | info | `version-disclosure` | Server header discloses the software version | version number in `Server` / `X-Powered-By` |
@@ -169,7 +171,11 @@ See the full [sample HTML report](docs/sample-report.html) and the matching
   "service": "https-alt",
   "banner": "200 OK · nginx/1.14.0",
   "latency_ms": 0.26,
-  "http": { "status": 200, "reason": "OK", "server": "nginx/1.14.0", "powered_by": null, "location": null },
+  "http": {
+    "status": 200, "reason": "OK", "server": "nginx/1.14.0", "powered_by": null, "location": null,
+    "content_type": "text/html", "hsts_max_age": 31536000, "csp": false,
+    "frame_protection": true, "nosniff": true
+  },
   "tls": {
     "version": "TLSv1.3",
     "cipher": "TLS_AES_256_GCM_SHA384",
@@ -218,7 +224,7 @@ flowchart LR
     T["targets.py<br/>IP · hostname · CIDR"] --> S
     P["ports.py<br/>ranges · presets · catalogue"] --> S
     S["scanner.py<br/>bounded thread pool<br/>TCP connect"] <-->|open port| F["fingerprint.py<br/>greetings · probes · TLS · SSH"]
-    S --> A["audit.py<br/>28 checks → findings"]
+    S --> A["audit.py<br/>29 checks → findings"]
     A --> C["cli.py<br/>rich tables · exit code"]
     A --> R["reporting.py<br/>JSON · CSV · MD · HTML"]
     R -->|JSON baseline| D["diff.py<br/>opened · closed · new findings"]
@@ -248,6 +254,7 @@ flowchart LR
 - **What a service says beats which port it is on.** A recognised protocol overrides the port's usual assignment (SSH on 2222 is SSH), except that a generic HTTP answer keeps a more specific catalogue name (2375 stays `docker`).
 - **Legacy TLS is tested with hand-built handshakes.** Current OpenSSL builds refuse SSL 3.0, TLS 1.0, TLS 1.1 and suites such as RC4, 3DES or NULL, so asking the local `ssl` module would only report what the scanning machine allows. SiberRecon writes its own ClientHello, sends it over a plain socket and reads the first record of the answer. For each old version, only a ServerHello for exactly that version counts. For cipher suites, the hello offers nothing but insecure and weak ones; each suite the server picks is left out of the next offer until it refuses, so a server that accepts none costs a single connection. The handshake is never completed.
 - **SSH is judged by what the server announces.** Before any encryption starts, an SSH server lists the algorithms it supports in its KEXINIT. SiberRecon sends its version line, reads that list and hangs up without sending a KEXINIT of its own, so no key exchange starts and nothing is authenticated. In SSH the client's preference decides which algorithm is used, so an offered weak algorithm only matters with an old or misconfigured client. That is why these findings rank below their TLS counterparts.
+- **Security headers are judged where they matter.** Browsers ignore HSTS on plain HTTP, so it is only expected over HTTPS, on redirects too. A Content-Security-Policy, anti-framing and `nosniff` protect pages, so they are only expected on successful HTML answers; a JSON API or an error page raises nothing. One finding per port lists everything that is missing.
 - **Remote data is hostile input.** Banners are stripped of terminal escape sequences and control characters before they reach the terminal. The HTML report escapes every value and ships a Content-Security-Policy that blocks scripts. CSV cells are protected against spreadsheet formula injection, and Markdown cells are escaped.
 - **The JSON report is the contract between runs.** A comparison reads both sides through the JSON report structure, so a scan that just finished and a report saved weeks ago go through the same code.
 - **Checks are data.** A check is a small declarative record plus, where needed, a rule function. Tests make sure check IDs are unique and every service in an exposure check appears in `--list-checks`.
@@ -257,7 +264,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest --cov                            # 282 tests; integration tests use real sockets against the lab
+pytest --cov                            # 300 tests; integration tests use real sockets against the lab
 ruff check . && ruff format --check .   # lint (including bandit security rules) and formatting
 mypy                                    # strict type checking
 python scripts/render_docs.py           # regenerate docs/demo.svg and the sample reports
@@ -273,7 +280,7 @@ pull request. Dependabot keeps the GitHub Actions and the pinned development too
 - [ ] Match identified product versions against known CVEs
 - [x] Enumerate legacy TLS protocols and weak ciphers
 - [x] Audit the algorithms SSH servers offer
-- [ ] Check HTTP security headers (HSTS, CSP, X-Frame-Options...)
+- [x] Check HTTP security headers (HSTS, CSP, X-Frame-Options...)
 - [x] Compare two JSON reports to show what changed between scans
 - [ ] PyPI release and container image
 
