@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from siberrecon.models import Finding, HostResult, HTTPInfo, PortResult, Severity
 
 EXPIRY_WARNING_DAYS = 30
+# Mozilla's web security guidelines ask for at least six months of HSTS.
+HSTS_MIN_MAX_AGE = 15_768_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +153,14 @@ CLEARTEXT_HTTP = Check(
     "Web service without TLS",
     "Serve the site over HTTPS and redirect plain HTTP to it, ideally with HSTS.",
 )
+SECURITY_HEADERS = Check(
+    "http-security-headers",
+    Severity.LOW,
+    "HTTP security headers missing or weak",
+    "Send Strict-Transport-Security with a max-age of a year on HTTPS, a "
+    "Content-Security-Policy, X-Frame-Options: DENY (or a frame-ancestors directive) "
+    "and X-Content-Type-Options: nosniff.",
+)
 VERSION_DISCLOSURE = Check(
     "version-disclosure",
     Severity.INFO,
@@ -236,6 +246,10 @@ _CONTENT_CHECKS: tuple[tuple[Check, str], ...] = (
     (TLS_DEPRECATED, "server answers a TLS 1.0 or 1.1 ClientHello in kind"),
     (TLS_UNTRUSTED, "certificate fails verification (self-signed, unknown CA, wrong host)"),
     (CLEARTEXT_HTTP, "web port answers plain HTTP without redirecting to HTTPS"),
+    (
+        SECURITY_HEADERS,
+        "HTTPS without lasting HSTS, or an HTML page without CSP, anti-framing or nosniff",
+    ),
     (TLS_EXPIRING, f"trusted certificate expires within {EXPIRY_WARNING_DAYS} days"),
     (VERSION_DISCLOSURE, "Server or X-Powered-By header contains a version number"),
 )
@@ -306,6 +320,35 @@ def _check_http(port: PortResult, now: datetime) -> Iterator[Observation]:
         yield VERSION_DISCLOSURE, "; ".join(disclosed)
 
 
+def _check_security_headers(port: PortResult, now: datetime) -> Iterator[Observation]:
+    """Headers that tell browsers how to protect the site's users.
+
+    HSTS only counts over HTTPS (browsers ignore it on plain HTTP), on any answer,
+    redirects included. The other headers protect pages, so they are expected on
+    successful HTML answers only; an API that returns JSON needs no anti-framing.
+    """
+    http = port.http
+    if http is None:
+        return
+    problems: list[str] = []
+    if port.tls is not None:
+        if http.hsts_max_age is None:
+            problems.append("no Strict-Transport-Security")
+        elif http.hsts_max_age < HSTS_MIN_MAX_AGE:
+            problems.append(
+                f"Strict-Transport-Security max-age={http.hsts_max_age} (under six months)"
+            )
+    if 200 <= http.status < 300 and http.is_html:
+        if not http.csp:
+            problems.append("no Content-Security-Policy")
+        if not http.frame_protection:
+            problems.append("no X-Frame-Options or frame-ancestors")
+        if not http.nosniff:
+            problems.append("no X-Content-Type-Options: nosniff")
+    if problems:
+        yield SECURITY_HEADERS, "; ".join(problems)
+
+
 def _check_tls(port: PortResult, now: datetime) -> Iterator[Observation]:
     tls = port.tls
     if tls is None:
@@ -360,6 +403,7 @@ RULES: tuple[Rule, ...] = (
     _check_exposure,
     _check_redis_auth,
     _check_http,
+    _check_security_headers,
     _check_tls,
     _check_tls_versions,
     _check_tls_ciphers,

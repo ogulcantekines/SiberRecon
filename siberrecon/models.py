@@ -72,6 +72,17 @@ class HTTPInfo:
     server: str | None = None
     powered_by: str | None = None
     location: str | None = None
+    content_type: str | None = None  # media type without parameters, e.g. "text/html"
+    # Security headers. hsts_max_age is None without a Strict-Transport-Security header and
+    # 0 when the header has no valid max-age.
+    hsts_max_age: int | None = None
+    csp: bool = False  # Content-Security-Policy is set
+    frame_protection: bool = False  # X-Frame-Options or a CSP frame-ancestors directive
+    nosniff: bool = False  # X-Content-Type-Options: nosniff
+
+    @property
+    def is_html(self) -> bool:
+        return self.content_type in ("text/html", "application/xhtml+xml")
 
     @property
     def summary(self) -> str:

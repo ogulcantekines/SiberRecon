@@ -78,6 +78,42 @@ def test_identify_http() -> None:
     assert found.http.powered_by == "PHP/8.3"
 
 
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        (b"", {"content_type": None, "hsts_max_age": None, "csp": False}),
+        (
+            b"Content-Type: text/html; charset=UTF-8\r\n"
+            b"Strict-Transport-Security: max-age=31536000; includeSubDomains\r\n"
+            b"Content-Security-Policy: default-src 'self'\r\n"
+            b"X-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\n",
+            {
+                "content_type": "text/html",
+                "hsts_max_age": 31_536_000,
+                "csp": True,
+                "frame_protection": True,
+                "nosniff": True,
+            },
+        ),
+        (b'Strict-Transport-Security: max-age="600"\r\n', {"hsts_max_age": 600}),
+        (b"Strict-Transport-Security: includeSubDomains\r\n", {"hsts_max_age": 0}),  # invalid
+        (b"Strict-Transport-Security: max-age=99999999999\r\n", {"hsts_max_age": 0}),
+        (b"x-frame-options: sameorigin\r\n", {"frame_protection": True}),
+        (b"X-Frame-Options: ALLOW-FROM https://x\r\n", {"frame_protection": False}),
+        (  # CSP frame-ancestors replaces X-Frame-Options
+            b"Content-Security-Policy: frame-ancestors 'none'\r\n",
+            {"csp": True, "frame_protection": True},
+        ),
+        (b"Content-Type: TEXT/HTML\r\n", {"content_type": "text/html"}),
+        (b"Content-Type: <script>alert(1)</script>\r\n", {"content_type": None}),
+    ],
+)
+def test_parse_http_security_headers(headers: bytes, expected: dict[str, object]) -> None:
+    http = parse_http(b"HTTP/1.1 200 OK\r\n" + headers + b"\r\n")
+    assert http is not None
+    assert {name: getattr(http, name) for name in expected} == expected
+
+
 def test_parse_http_rejects_other_protocols() -> None:
     assert parse_http(b"SSH-2.0-OpenSSH\r\n") is None
     assert parse_http(b"") is None

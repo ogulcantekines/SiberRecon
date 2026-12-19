@@ -12,16 +12,20 @@ All notable changes to this project are documented here. The format follows
   authentication. Offered algorithms are sorted into insecure ones (none, RC4, DES, MD5 MACs,
   1024-bit key exchange, DSA host keys) and weak ones (CBC ciphers, SHA-1 group exchange,
   truncated SHA-1 MACs, ssh-rsa). The lists appear as `ssh` in the JSON report.
-- Checks `ssh-protocol-1` (high), `ssh-insecure-algorithm` (medium) and `ssh-weak-algorithm`
-  (low), 28 built-in checks in all.
+- HTTP security headers: the answer to the HEAD request is checked for HSTS over HTTPS (a
+  max-age under six months counts as weak) and, on successful HTML answers, for a
+  Content-Security-Policy, anti-framing (X-Frame-Options or frame-ancestors) and
+  X-Content-Type-Options: nosniff. The headers appear in the `http` object of the JSON report.
+- Checks `ssh-protocol-1` (high), `ssh-insecure-algorithm` (medium), `ssh-weak-algorithm`
+  (low) and `http-security-headers` (low), 29 built-in checks in all.
 - The lab's SSH service on port 2222 sends a KEXINIT, like an OpenSSH 7.4 server with legacy
-  algorithms re-enabled.
+  algorithms re-enabled, and its web services send realistic headers.
 
 ### Changed
 
 - Each SSH port is probed over one more short connection.
-- Comparing a scan with a baseline written by 2.2.0 or earlier lists the new SSH findings as
-  new findings.
+- Comparing a scan with a baseline written by 2.2.0 or earlier lists the new SSH and HTTP
+  header findings as new findings.
 
 ## [2.2.0] - 2026-12-16
 

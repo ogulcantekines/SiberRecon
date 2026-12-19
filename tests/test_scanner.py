@@ -149,6 +149,27 @@ def test_ssh_algorithms_of_the_lab_server(lab: Lab) -> None:
     }
 
 
+def test_security_headers_of_the_lab_web_services(lab: Lab, catalogue: Register) -> None:
+    def detail(port: int) -> str | None:
+        result = probe(port)
+        found = audit([HostResult(LOCALHOST, [result])])
+        return next((f.detail for f in found if f.check_id == "http-security-headers"), None)
+
+    apache = lab.running["http"]
+    catalogue(apache, "http-alt", http=True)
+    assert detail(apache) == (
+        "no Content-Security-Policy; no X-Frame-Options or frame-ancestors; "
+        "no X-Content-Type-Options: nosniff"
+    )
+    docker = lab.running["docker"]
+    catalogue(docker, "docker", http=True)
+    assert detail(docker) is None  # a JSON API, not a page
+    if "https" in lab.running:
+        nginx = lab.running["https"]
+        catalogue(nginx, "https-alt", tls=True, http=True)
+        assert detail(nginx) == "no Content-Security-Policy"
+
+
 def test_only_ssh_services_get_the_ssh_probe(lab: Lab) -> None:
     assert probe(lab.running["ftp"]).ssh is None
 
@@ -193,6 +214,7 @@ def test_server_that_still_accepts_legacy_tls(lab: Lab, catalogue: Register) -> 
         "tls-deprecated-version",
         "tls-weak-cipher",
         "tls-untrusted-cert",
+        "http-security-headers",
         "version-disclosure",
     }
 
@@ -253,7 +275,11 @@ def test_https_with_trusted_certificate(
     assert 25 <= days <= 30
     assert tls.summary.startswith(f"{tls.version} · CN=siberrecon.lab · expires ")
     findings = audit([HostResult(LOCALHOST, [probe(port)])])
-    assert [f.check_id for f in findings] == ["tls-expiring-cert", "version-disclosure"]
+    assert [f.check_id for f in findings] == [
+        "http-security-headers",  # the lab's nginx sends everything but a CSP
+        "tls-expiring-cert",
+        "version-disclosure",
+    ]
 
 
 def test_tls_port_that_speaks_plaintext_falls_back(lab: Lab, catalogue: Register) -> None:

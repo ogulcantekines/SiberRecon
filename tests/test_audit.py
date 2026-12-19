@@ -69,9 +69,9 @@ def test_redis_without_authentication() -> None:
             set(),
         ),
         (open_port(80, "http", http=HTTPInfo(302, location="/login")), {"cleartext-http"}),
-        (
+        (  # HTTPS without HSTS
             open_port(443, "https", http=HTTPInfo(200), tls=TLSInfo("TLSv1.3", trusted=True)),
-            set(),
+            {"http-security-headers"},
         ),
         (
             open_port(8080, "http-alt", http=HTTPInfo(200, server="Apache/2.4.29 (Ubuntu)")),
@@ -86,6 +86,50 @@ def test_redis_without_authentication() -> None:
 )
 def test_http_checks(port: PortResult, expected: set[str]) -> None:
     assert check_ids(port) == expected
+
+
+HARDENED = {"csp": True, "frame_protection": True, "nosniff": True}
+TRUSTED = TLSInfo("TLSv1.3", trusted=True)
+
+
+@pytest.mark.parametrize(
+    ("http", "tls", "detail"),
+    [
+        (  # a well-configured HTTPS page
+            HTTPInfo(200, content_type="text/html", hsts_max_age=31_536_000, **HARDENED),
+            TRUSTED,
+            None,
+        ),
+        (
+            HTTPInfo(200, content_type="text/html"),
+            TRUSTED,
+            "no Strict-Transport-Security; no Content-Security-Policy; "
+            "no X-Frame-Options or frame-ancestors; no X-Content-Type-Options: nosniff",
+        ),
+        (  # HSTS is ignored on plain HTTP, so it is not expected there
+            HTTPInfo(200, content_type="text/html", frame_protection=True, nosniff=True),
+            None,
+            "no Content-Security-Policy",
+        ),
+        (
+            HTTPInfo(200, content_type="text/html", hsts_max_age=300, **HARDENED),
+            TRUSTED,
+            "Strict-Transport-Security max-age=300 (under six months)",
+        ),
+        (  # a redirect has no page to protect, but still needs HSTS
+            HTTPInfo(301, location="https://example.com/login"),
+            TRUSTED,
+            "no Strict-Transport-Security",
+        ),
+        (HTTPInfo(200, content_type="application/json"), None, None),  # an API
+        (HTTPInfo(404, content_type="text/html"), None, None),  # not a page worth judging
+    ],
+)
+def test_security_headers(http: HTTPInfo, tls: TLSInfo | None, detail: str | None) -> None:
+    port = open_port(443, "https", http=http, tls=tls)
+    findings = audit([HostResult(HOST, [port])], now=NOW)
+    found = [f.detail for f in findings if f.check_id == "http-security-headers"]
+    assert found == ([] if detail is None else [detail])
 
 
 @pytest.mark.parametrize(

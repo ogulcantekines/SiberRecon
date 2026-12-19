@@ -37,6 +37,8 @@ def test_json_structure(sample_report: ScanReport) -> None:
     assert [port["port"] for port in web["ports"]] == [22, 23, 80, 443]
     assert web["ports"][3]["tls"]["trusted"] is False
     assert web["ports"][3]["tls"]["legacy_protocols"] == []
+    assert web["ports"][3]["http"]["hsts_max_age"] is None
+    assert web["ports"][3]["http"]["csp"] is False
     assert web["ports"][0]["ssh"] is None  # an SSH banner, but its algorithms were not read
     assert web["ports"][3]["tls"]["insecure_ciphers"] == []
     assert web["ports"][3]["tls"]["weak_ciphers"] == []
