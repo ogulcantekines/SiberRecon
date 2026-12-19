@@ -221,7 +221,9 @@ DEFAULT_SERVICES: tuple[MockService, ...] = (
         "docker",
         2375,
         "Docker Engine API without TLS",
-        reply=http_responder("Docker/20.10.7 (linux)", "Api-Version: 1.41\r\n"),
+        reply=http_responder(
+            "Docker/20.10.7 (linux)", "Api-Version: 1.41\r\nContent-Type: application/json\r\n"
+        ),
     ),
     MockService("mysql", 3306, "MySQL 5.5 greeting", greeting=mysql_greeting("5.5.62-log")),
     MockService("redis", 6379, "Redis without a password", reply=redis_responder),
@@ -229,20 +231,32 @@ DEFAULT_SERVICES: tuple[MockService, ...] = (
         "http",
         8080,
         "Apache + PHP leaking versions",
-        reply=http_responder("Apache/2.4.29 (Ubuntu)", "X-Powered-By: PHP/5.6.40\r\n"),
+        reply=http_responder(
+            "Apache/2.4.29 (Ubuntu)",
+            "X-Powered-By: PHP/5.6.40\r\nContent-Type: text/html; charset=UTF-8\r\n",
+        ),
     ),
     MockService(
         "https",
         8443,
         "nginx with a self-signed certificate",
-        reply=http_responder("nginx/1.14.0"),
+        # Hardened headers, except for a Content-Security-Policy.
+        reply=http_responder(
+            "nginx/1.14.0",
+            "Content-Type: text/html\r\n"
+            "Strict-Transport-Security: max-age=31536000\r\n"
+            "X-Frame-Options: SAMEORIGIN\r\n"
+            "X-Content-Type-Options: nosniff\r\n",
+        ),
         tls=True,
     ),
     MockService(
         "legacy-tls",
         9443,
         "IIS still accepting TLS 1.0, TLS 1.1 and 3DES",
-        reply=http_responder("Microsoft-IIS/8.5", "X-Powered-By: ASP.NET\r\n"),
+        reply=http_responder(
+            "Microsoft-IIS/8.5", "X-Powered-By: ASP.NET\r\nContent-Type: text/html\r\n"
+        ),
         tls=True,
         old_tls=OldTLS(
             versions=frozenset({0x0301, 0x0302, 0x0303}),
