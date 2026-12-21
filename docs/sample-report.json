@@ -1,12 +1,12 @@
 {
   "tool": {
     "name": "SiberRecon",
-    "version": "2.2.0"
+    "version": "2.3.0"
   },
   "scan": {
-    "started_at": "2026-12-16T23:26:02+03:00",
-    "finished_at": "2026-12-16T23:26:03+03:00",
-    "duration_seconds": 1.003,
+    "started_at": "2026-12-21T23:40:35+03:00",
+    "finished_at": "2026-12-21T23:40:36+03:00",
+    "duration_seconds": 1.006,
     "options": {
       "targets": "127.0.0.1",
       "ports": "2121,2222,2323,2375,3306,6379,8080,8443,9443",
@@ -30,8 +30,8 @@
     "findings": {
       "critical": 2,
       "high": 3,
-      "medium": 5,
-      "low": 1,
+      "medium": 6,
+      "low": 5,
       "info": 4
     }
   },
@@ -53,9 +53,10 @@
           "reason": "syn-ack",
           "service": "ftp",
           "banner": "220 (vsFTPd 2.3.4)",
-          "latency_ms": 0.25,
+          "latency_ms": 0.4,
           "http": null,
-          "tls": null
+          "tls": null,
+          "ssh": null
         },
         {
           "port": 2222,
@@ -64,9 +65,49 @@
           "reason": "syn-ack",
           "service": "ssh",
           "banner": "SSH-2.0-OpenSSH_7.4",
-          "latency_ms": 0.25,
+          "latency_ms": 0.21,
           "http": null,
-          "tls": null
+          "tls": null,
+          "ssh": {
+            "kex": [
+              "curve25519-sha256",
+              "curve25519-sha256@libssh.org",
+              "ecdh-sha2-nistp256",
+              "diffie-hellman-group-exchange-sha256",
+              "diffie-hellman-group14-sha1",
+              "diffie-hellman-group1-sha1"
+            ],
+            "host_keys": [
+              "ssh-rsa",
+              "rsa-sha2-512",
+              "rsa-sha2-256",
+              "ssh-ed25519"
+            ],
+            "ciphers": [
+              "chacha20-poly1305@openssh.com",
+              "aes128-ctr",
+              "aes256-ctr",
+              "aes128-gcm@openssh.com",
+              "aes128-cbc",
+              "3des-cbc"
+            ],
+            "macs": [
+              "umac-128-etm@openssh.com",
+              "hmac-sha2-256-etm@openssh.com",
+              "hmac-sha2-256",
+              "hmac-sha1",
+              "hmac-md5"
+            ],
+            "insecure": [
+              "diffie-hellman-group1-sha1 (kex)",
+              "hmac-md5 (MAC)"
+            ],
+            "weak": [
+              "ssh-rsa (host key)",
+              "aes128-cbc (cipher)",
+              "3des-cbc (cipher)"
+            ]
+          }
         },
         {
           "port": 2323,
@@ -75,9 +116,10 @@
           "reason": "syn-ack",
           "service": "telnet",
           "banner": null,
-          "latency_ms": 0.15,
+          "latency_ms": 0.29,
           "http": null,
-          "tls": null
+          "tls": null,
+          "ssh": null
         },
         {
           "port": 2375,
@@ -86,15 +128,21 @@
           "reason": "syn-ack",
           "service": "docker",
           "banner": "200 OK · Docker/20.10.7 (linux)",
-          "latency_ms": 0.31,
+          "latency_ms": 0.45,
           "http": {
             "status": 200,
             "reason": "OK",
             "server": "Docker/20.10.7 (linux)",
             "powered_by": null,
-            "location": null
+            "location": null,
+            "content_type": "application/json",
+            "hsts_max_age": null,
+            "csp": false,
+            "frame_protection": false,
+            "nosniff": false
           },
-          "tls": null
+          "tls": null,
+          "ssh": null
         },
         {
           "port": 3306,
@@ -103,9 +151,10 @@
           "reason": "syn-ack",
           "service": "mysql",
           "banner": "MySQL 5.5.62-log",
-          "latency_ms": 0.31,
+          "latency_ms": 0.38,
           "http": null,
-          "tls": null
+          "tls": null,
+          "ssh": null
         },
         {
           "port": 6379,
@@ -114,9 +163,10 @@
           "reason": "syn-ack",
           "service": "redis",
           "banner": "+PONG",
-          "latency_ms": 0.29,
+          "latency_ms": 0.67,
           "http": null,
-          "tls": null
+          "tls": null,
+          "ssh": null
         },
         {
           "port": 8080,
@@ -125,15 +175,21 @@
           "reason": "syn-ack",
           "service": "http-alt",
           "banner": "200 OK · Apache/2.4.29 (Ubuntu)",
-          "latency_ms": 0.62,
+          "latency_ms": 0.86,
           "http": {
             "status": 200,
             "reason": "OK",
             "server": "Apache/2.4.29 (Ubuntu)",
             "powered_by": "PHP/5.6.40",
-            "location": null
+            "location": null,
+            "content_type": "text/html",
+            "hsts_max_age": null,
+            "csp": false,
+            "frame_protection": false,
+            "nosniff": false
           },
-          "tls": null
+          "tls": null,
+          "ssh": null
         },
         {
           "port": 8443,
@@ -142,13 +198,18 @@
           "reason": "syn-ack",
           "service": "https-alt",
           "banner": "200 OK · nginx/1.14.0",
-          "latency_ms": 0.31,
+          "latency_ms": 1.51,
           "http": {
             "status": 200,
             "reason": "OK",
             "server": "nginx/1.14.0",
             "powered_by": null,
-            "location": null
+            "location": null,
+            "content_type": "text/html",
+            "hsts_max_age": 31536000,
+            "csp": false,
+            "frame_protection": true,
+            "nosniff": true
           },
           "tls": {
             "version": "TLSv1.3",
@@ -162,7 +223,8 @@
             "insecure_ciphers": [],
             "weak_ciphers": [],
             "days_left": null
-          }
+          },
+          "ssh": null
         },
         {
           "port": 9443,
@@ -171,13 +233,18 @@
           "reason": "syn-ack",
           "service": "https-alt",
           "banner": "200 OK · Microsoft-IIS/8.5",
-          "latency_ms": 0.59,
+          "latency_ms": 0.31,
           "http": {
             "status": 200,
             "reason": "OK",
             "server": "Microsoft-IIS/8.5",
             "powered_by": "ASP.NET",
-            "location": null
+            "location": null,
+            "content_type": "text/html",
+            "hsts_max_age": null,
+            "csp": false,
+            "frame_protection": false,
+            "nosniff": false
           },
           "tls": {
             "version": "TLSv1.3",
@@ -196,7 +263,8 @@
               "TLS_RSA_WITH_3DES_EDE_CBC_SHA"
             ],
             "days_left": null
-          }
+          },
+          "ssh": null
         }
       ]
     }
@@ -269,6 +337,17 @@
       "recommendation": "Replace FTP with SFTP, or enforce FTPS and disable anonymous login."
     },
     {
+      "id": "ssh-insecure-algorithm",
+      "severity": "medium",
+      "title": "SSH server offers insecure algorithms",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 2222,
+      "service": "ssh",
+      "detail": "diffie-hellman-group1-sha1 (kex), hmac-md5 (MAC) offered",
+      "recommendation": "Remove them from KexAlgorithms, HostKeyAlgorithms, Ciphers and MACs in sshd_config. They protect nothing or can be broken, and an old client may still pick them."
+    },
+    {
       "id": "tls-untrusted-cert",
       "severity": "medium",
       "title": "TLS certificate is not trusted",
@@ -313,6 +392,17 @@
       "recommendation": "Remove RC4 (prohibited by RFC 7465) and 3DES (64-bit blocks, Sweet32). Prefer ECDHE with AES-GCM or ChaCha20."
     },
     {
+      "id": "ssh-weak-algorithm",
+      "severity": "low",
+      "title": "SSH server offers weak algorithms",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 2222,
+      "service": "ssh",
+      "detail": "ssh-rsa (host key), aes128-cbc (cipher), 3des-cbc (cipher) offered",
+      "recommendation": "Remove CBC ciphers, SHA-1 group exchange, truncated SHA-1 MACs and ssh-rsa signatures from sshd_config; current OpenSSH defaults offer none of them."
+    },
+    {
       "id": "cleartext-http",
       "severity": "low",
       "title": "Web service without TLS",
@@ -322,6 +412,39 @@
       "service": "http-alt",
       "detail": "HTTP 200 served without encryption",
       "recommendation": "Serve the site over HTTPS and redirect plain HTTP to it, ideally with HSTS."
+    },
+    {
+      "id": "http-security-headers",
+      "severity": "low",
+      "title": "HTTP security headers missing or weak",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 8080,
+      "service": "http-alt",
+      "detail": "no Content-Security-Policy; no X-Frame-Options or frame-ancestors; no X-Content-Type-Options: nosniff",
+      "recommendation": "Send Strict-Transport-Security with a max-age of a year on HTTPS, a Content-Security-Policy, X-Frame-Options: DENY (or a frame-ancestors directive) and X-Content-Type-Options: nosniff."
+    },
+    {
+      "id": "http-security-headers",
+      "severity": "low",
+      "title": "HTTP security headers missing or weak",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 8443,
+      "service": "https-alt",
+      "detail": "no Content-Security-Policy",
+      "recommendation": "Send Strict-Transport-Security with a max-age of a year on HTTPS, a Content-Security-Policy, X-Frame-Options: DENY (or a frame-ancestors directive) and X-Content-Type-Options: nosniff."
+    },
+    {
+      "id": "http-security-headers",
+      "severity": "low",
+      "title": "HTTP security headers missing or weak",
+      "host": "127.0.0.1",
+      "address": "127.0.0.1",
+      "port": 9443,
+      "service": "https-alt",
+      "detail": "no Strict-Transport-Security; no Content-Security-Policy; no X-Frame-Options or frame-ancestors; no X-Content-Type-Options: nosniff",
+      "recommendation": "Send Strict-Transport-Security with a max-age of a year on HTTPS, a Content-Security-Policy, X-Frame-Options: DENY (or a frame-ancestors directive) and X-Content-Type-Options: nosniff."
     },
     {
       "id": "version-disclosure",
