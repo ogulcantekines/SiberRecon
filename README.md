@@ -13,7 +13,7 @@ with reports for both people and pipelines.
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<img src="docs/demo.svg" alt="SiberRecon scanning the built-in lab: a table of nine open ports with banners and TLS details, followed by fifteen findings ordered from critical to info" width="880">
+<img src="docs/demo.svg" alt="SiberRecon scanning the built-in lab: a table of nine open ports with banners and TLS details, followed by twenty findings ordered from critical to info" width="880">
 
 </div>
 
