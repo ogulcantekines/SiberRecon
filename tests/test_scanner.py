@@ -6,6 +6,8 @@ import errno
 import os
 import socket
 import ssl
+import sys
+import time
 from collections.abc import Callable
 
 import pytest
@@ -16,6 +18,7 @@ from siberrecon.audit import audit
 from siberrecon.lab import Lab, MockService, OldTLS
 from siberrecon.models import HostResult, PortResult, PortState, Target
 from siberrecon.tlsprobe import SSL3, TLS1_0, TLS1_2
+from siberrecon.winsock import fail_fast_on_refusal
 
 LOCALHOST = Target("127.0.0.1", "127.0.0.1")
 TIMEOUT = 0.5
@@ -51,6 +54,18 @@ def test_closed_port(free_port: int) -> None:
     assert result.state is PortState.CLOSED
     assert result.reason == "conn-refused"
     assert result.banner is None
+
+
+def test_refusal_is_reported_long_before_the_timeout(free_port: int) -> None:
+    started = time.perf_counter()
+    result = scanner_module.Scanner(timeout=5).probe(LOCALHOST, free_port)
+    assert result.state is PortState.CLOSED
+    assert time.perf_counter() - started < 1  # Windows alone takes about 2 s to give up
+
+
+def test_syn_retries_are_turned_off_on_windows_only() -> None:
+    with socket.socket() as sock:
+        assert fail_fast_on_refusal(sock) is (sys.platform == "win32")
 
 
 def test_timeout_means_filtered(monkeypatch: pytest.MonkeyPatch) -> None:

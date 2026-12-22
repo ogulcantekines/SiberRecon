@@ -28,6 +28,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
+      - run: mypy --platform win32  # the Windows-only code is skipped on Linux otherwise
 
   test:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
