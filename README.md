@@ -40,7 +40,7 @@ CSV, Markdown or a self-contained HTML report.
 
 ## Quick start
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer, on Linux, macOS or Windows.
 
 ```bash
 pipx install git+https://github.com/ogulcantekines/SiberRecon.git
@@ -249,6 +249,7 @@ flowchart LR
 ### Design decisions
 
 - **Connect scan instead of SYN scan.** Using the operating system's ordinary `connect()` means no root privileges, no raw sockets and nothing but portable standard-library APIs. The trade-off is that full handshakes are slower and show up in the target's logs, which is acceptable for an audit tool.
+- **A refused connection means closed, on every platform.** Linux and macOS report a refused connection as soon as the RST arrives. Windows resends the SYN a few times first and gives up only after about two seconds, so with the default one-second timeout every closed port would look filtered. SiberRecon turns those retries off for its probe sockets with the `SIO_TCP_INITIAL_RTO` control code (Windows 10 1709 and later), called through `ctypes` because `socket.ioctl()` does not offer it. Go, libuv and the JDK do the same, but only for loopback connections; for a scanner the refusal is the answer, so every probe gets it.
 - **Bounded, lazily fed thread pool.** At most `2 × workers` probes are queued at any time, so memory stays flat whether you scan one host or a /20 × 65,535 ports, and Ctrl+C only has to cancel a small queue. The worker limit (500) stays below common file-descriptor limits.
 - **Listen first, then probe.** Many services (SSH, FTP, SMTP, MySQL) announce themselves, so SiberRecon waits briefly for a greeting before sending anything. Known HTTP ports are probed immediately to save that wait. Probes are read-only (`HEAD`, `PING`, `version`).
 - **What a service says beats which port it is on.** A recognised protocol overrides the port's usual assignment (SSH on 2222 is SSH), except that a generic HTTP answer keeps a more specific catalogue name (2375 stays `docker`).
@@ -264,14 +265,15 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest --cov                            # 300 tests; integration tests use real sockets against the lab
+pytest --cov                            # 302 tests; integration tests use real sockets against the lab
 ruff check . && ruff format --check .   # lint (including bandit security rules) and formatting
-mypy                                    # strict type checking
+mypy && mypy --platform win32           # strict type checking, Windows-only code included
 python scripts/render_docs.py           # regenerate docs/demo.svg and the sample reports
 ```
 
-CI runs linting, type checking and the test suite on Python 3.11 – 3.15 for every push and
-pull request. Dependabot keeps the GitHub Actions and the pinned development tools current.
+CI runs linting and type checking, then the test suite on Linux with Python 3.11 – 3.15 and on
+macOS and Windows with Python 3.11 and 3.15, for every push and pull request. Dependabot keeps
+the GitHub Actions and the pinned development tools current.
 
 ## Roadmap
 
