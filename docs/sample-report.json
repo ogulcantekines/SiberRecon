@@ -1,11 +1,11 @@
 {
   "tool": {
     "name": "SiberRecon",
-    "version": "2.3.0"
+    "version": "2.3.1"
   },
   "scan": {
-    "started_at": "2026-12-21T23:40:35+03:00",
-    "finished_at": "2026-12-21T23:40:36+03:00",
+    "started_at": "2026-12-23T04:15:53+03:00",
+    "finished_at": "2026-12-23T04:15:54+03:00",
     "duration_seconds": 1.006,
     "options": {
       "targets": "127.0.0.1",
@@ -53,7 +53,7 @@
           "reason": "syn-ack",
           "service": "ftp",
           "banner": "220 (vsFTPd 2.3.4)",
-          "latency_ms": 0.4,
+          "latency_ms": 0.15,
           "http": null,
           "tls": null,
           "ssh": null
@@ -65,7 +65,7 @@
           "reason": "syn-ack",
           "service": "ssh",
           "banner": "SSH-2.0-OpenSSH_7.4",
-          "latency_ms": 0.21,
+          "latency_ms": 0.62,
           "http": null,
           "tls": null,
           "ssh": {
@@ -116,7 +116,7 @@
           "reason": "syn-ack",
           "service": "telnet",
           "banner": null,
-          "latency_ms": 0.29,
+          "latency_ms": 0.85,
           "http": null,
           "tls": null,
           "ssh": null
@@ -128,7 +128,7 @@
           "reason": "syn-ack",
           "service": "docker",
           "banner": "200 OK · Docker/20.10.7 (linux)",
-          "latency_ms": 0.45,
+          "latency_ms": 0.48,
           "http": {
             "status": 200,
             "reason": "OK",
@@ -151,7 +151,7 @@
           "reason": "syn-ack",
           "service": "mysql",
           "banner": "MySQL 5.5.62-log",
-          "latency_ms": 0.38,
+          "latency_ms": 0.37,
           "http": null,
           "tls": null,
           "ssh": null
@@ -163,7 +163,7 @@
           "reason": "syn-ack",
           "service": "redis",
           "banner": "+PONG",
-          "latency_ms": 0.67,
+          "latency_ms": 0.36,
           "http": null,
           "tls": null,
           "ssh": null
@@ -175,7 +175,7 @@
           "reason": "syn-ack",
           "service": "http-alt",
           "banner": "200 OK · Apache/2.4.29 (Ubuntu)",
-          "latency_ms": 0.86,
+          "latency_ms": 0.09,
           "http": {
             "status": 200,
             "reason": "OK",
@@ -198,7 +198,7 @@
           "reason": "syn-ack",
           "service": "https-alt",
           "banner": "200 OK · nginx/1.14.0",
-          "latency_ms": 1.51,
+          "latency_ms": 1.29,
           "http": {
             "status": 200,
             "reason": "OK",
@@ -233,7 +233,7 @@
           "reason": "syn-ack",
           "service": "https-alt",
           "banner": "200 OK · Microsoft-IIS/8.5",
-          "latency_ms": 0.31,
+          "latency_ms": 0.57,
           "http": {
             "status": 200,
             "reason": "OK",
