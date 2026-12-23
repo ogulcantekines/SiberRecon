@@ -12,6 +12,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from siberrecon.fingerprint import fingerprint
 from siberrecon.models import HostResult, PortResult, PortState, Target
 from siberrecon.ports import lookup, service_name
+from siberrecon.winsock import fail_fast_on_refusal
 
 DEFAULT_TIMEOUT = 1.0
 DEFAULT_WORKERS = 100
@@ -69,6 +70,7 @@ class Scanner:
         known = lookup(port)
         name = known.name if known else "unknown"
         with socket.socket(family, socket.SOCK_STREAM) as sock:
+            fail_fast_on_refusal(sock)  # Windows would retry a refused SYN for about 2 s
             sock.settimeout(self.timeout)
             started = time.perf_counter()
             try:

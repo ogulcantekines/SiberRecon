@@ -338,7 +338,10 @@ def create_self_signed_certificate(directory: Path) -> tuple[Path, Path] | None:
 
 class _MockServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # SO_REUSEADDR lets a restarted lab rebind ports still in TIME_WAIT on Linux and macOS.
+    # On Windows it would let the lab bind a port another program is listening on, so a
+    # busy port would be shared instead of skipped; socket.create_server leaves it off there.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, service: MockService, tls_context: ssl.SSLContext | None) -> None:
         self.service = service
