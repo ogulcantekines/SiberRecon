@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- CodeQL scans the Python code and the GitHub Actions workflows with its security-extended
+  queries on every push and pull request, and once a week.
 - CI pins every GitHub Action to a full commit SHA, so a moved or hijacked tag cannot change
   what runs. Dependabot updates the pins.
 
