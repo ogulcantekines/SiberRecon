@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   queries on every push and pull request, and once a week.
 - CI pins every GitHub Action to a full commit SHA, so a moved or hijacked tag cannot change
   what runs. Dependabot updates the pins.
+- The test run fails when coverage drops below 95%. It is 97% on Linux and macOS and 98% on
+  Windows.
 
 ## [2.3.1] - 2026-12-23
 
