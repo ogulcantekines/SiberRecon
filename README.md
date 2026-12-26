@@ -8,6 +8,7 @@ Concurrent TCP scanning, service fingerprinting, TLS inspection and prioritised 
 with reports for both people and pipelines.
 
 [![CI](https://github.com/ogulcantekines/SiberRecon/actions/workflows/ci.yml/badge.svg)](https://github.com/ogulcantekines/SiberRecon/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/ogulcantekines/SiberRecon/actions/workflows/codeql.yml/badge.svg)](https://github.com/ogulcantekines/SiberRecon/actions/workflows/codeql.yml)
 ![Python 3.11 – 3.15](https://img.shields.io/badge/python-3.11%20%E2%80%93%203.15-3776AB?logo=python&logoColor=white)
 ![mypy: strict](https://img.shields.io/badge/mypy-strict-2a6db2)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -272,8 +273,10 @@ python scripts/render_docs.py           # regenerate docs/demo.svg and the sampl
 ```
 
 CI runs linting and type checking, then the test suite on Linux with Python 3.11 – 3.15 and on
-macOS and Windows with Python 3.11 and 3.15, for every push and pull request. Dependabot keeps
-the GitHub Actions and the pinned development tools current.
+macOS and Windows with Python 3.11 and 3.15, for every push and pull request. The run fails if
+the tests cover less than 95% of the code. CodeQL scans the Python code and the workflows for
+security problems on every push and pull request and once a week. The GitHub Actions are pinned
+to full commit SHAs, and Dependabot keeps them and the pinned development tools current.
 
 ## Roadmap
 
@@ -292,6 +295,11 @@ SiberRecon started in March 2026 as a single script that checked four ports one 
 v1.6 added command-line options, threading, banner grabbing and JSON/TXT reports. v2.0
 rebuilt it as a typed, tested package with fingerprinting, TLS inspection, an audit engine
 and CI. See the [changelog](CHANGELOG.md) for details.
+
+## Security
+
+To report a vulnerability in SiberRecon itself, please use GitHub's private reporting as
+described in [SECURITY.md](SECURITY.md), not a public issue.
 
 ## Legal
 

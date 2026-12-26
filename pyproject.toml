@@ -83,6 +83,7 @@ source = ["siberrecon"]
 branch = true
 
 [tool.coverage.report]
+fail_under = 95  # 97% on Linux and macOS, 98% on Windows; a drop below 95 fails CI
 show_missing = true
 skip_covered = true
 exclude_also = ['if __name__ == "__main__":']

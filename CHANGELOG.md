@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A security policy, `SECURITY.md`: how to report a vulnerability privately, which versions
+  get fixes and what is in scope.
+
+### Changed
+
+- CodeQL scans the Python code and the GitHub Actions workflows with its security-extended
+  queries on every push and pull request, and once a week.
+- CI pins every GitHub Action to a full commit SHA, so a moved or hijacked tag cannot change
+  what runs. Dependabot updates the pins.
+- The test run fails when coverage drops below 95%. It is 97% on Linux and macOS and 98% on
+  Windows.
+
 ## [2.3.1] - 2026-12-23
 
 ### Changed
@@ -145,6 +161,7 @@ A rebuild from a single script into a typed, tested Python package.
 
 - First release: local system information and a sequential TCP connect check of four ports.
 
+[Unreleased]: https://github.com/ogulcantekines/SiberRecon/compare/v2.3.1...HEAD
 [2.3.1]: https://github.com/ogulcantekines/SiberRecon/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/ogulcantekines/SiberRecon/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ogulcantekines/SiberRecon/compare/v2.1.0...v2.2.0
