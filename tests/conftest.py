@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import socket
+import ssl
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 
@@ -28,6 +29,26 @@ def lab() -> Iterator[Lab]:
     """Every mock service from the lab, each on an ephemeral port picked by the OS."""
     with Lab(dataclasses.replace(service, port=0) for service in DEFAULT_SERVICES) as running:
         yield running
+
+
+@pytest.fixture
+def permissive_ssl(monkeypatch: pytest.MonkeyPatch) -> None:
+    """New SSL contexts start without a protocol floor, as on some Python builds.
+
+    Fedora's Python, for one, leaves the floor to the system's OpenSSL policy and sets
+    none of its own.
+    """
+    # Wrap __new__ rather than replace the class: ssl.py refers to SSLContext by name.
+    real_new = ssl.SSLContext.__new__
+
+    def new_without_floor(
+        cls: type[ssl.SSLContext], protocol: int, *args: object, **kwargs: object
+    ) -> ssl.SSLContext:
+        context = real_new(cls, protocol, *args, **kwargs)
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        return context
+
+    monkeypatch.setattr(ssl.SSLContext, "__new__", staticmethod(new_without_floor))
 
 
 @pytest.fixture

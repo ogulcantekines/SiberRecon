@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import ssl
+
 import pytest
 
 from siberrecon.fingerprint import (
     MAX_BANNER_LENGTH,
     _http_request,
+    _inspection_context,
+    _verifying_context,
     identify,
     parse_http,
     parse_mysql,
@@ -161,3 +165,12 @@ def test_http_request(target: Target, port: int, host_header: str) -> None:
     assert request.startswith("HEAD / HTTP/1.1\r\n")
     assert host_header in request
     assert request.endswith("\r\n\r\n")
+
+
+@pytest.mark.usefixtures("permissive_ssl")
+def test_tls_contexts_require_tls_1_2() -> None:
+    # __wrapped__ skips the cache, so both contexts are built under the permissive defaults.
+    verifying = _verifying_context.__wrapped__(check_hostname=True)
+    inspection = _inspection_context.__wrapped__()
+    assert verifying.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert inspection.minimum_version == ssl.TLSVersion.TLSv1_2

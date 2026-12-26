@@ -20,6 +20,13 @@ All notable changes to this project are documented here. The format follows
 - The test run fails when coverage drops below 95%. It is 97% on Linux and macOS and 98% on
   Windows.
 
+### Fixed
+
+- The scanner's TLS connections and the lab's TLS services require TLS 1.2 explicitly.
+  The floor used to come from how Python was built: Fedora's Python, for one, leaves it to
+  the system's OpenSSL policy. Found by CodeQL. Older versions are still detected with the
+  hand-built handshakes.
+
 ## [2.3.1] - 2026-12-23
 
 ### Changed
