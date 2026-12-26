@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
 - A security policy, `SECURITY.md`: how to report a vulnerability privately, which versions
   get fixes and what is in scope.
 
+### Changed
+
+- CI pins every GitHub Action to a full commit SHA, so a moved or hijacked tag cannot change
+  what runs. Dependabot updates the pins.
+
 ## [2.3.1] - 2026-12-23
 
 ### Changed

@@ -272,8 +272,9 @@ python scripts/render_docs.py           # regenerate docs/demo.svg and the sampl
 ```
 
 CI runs linting and type checking, then the test suite on Linux with Python 3.11 – 3.15 and on
-macOS and Windows with Python 3.11 and 3.15, for every push and pull request. Dependabot keeps
-the GitHub Actions and the pinned development tools current.
+macOS and Windows with Python 3.11 and 3.15, for every push and pull request. The GitHub
+Actions are pinned to full commit SHAs, and Dependabot keeps them and the pinned development
+tools current.
 
 ## Roadmap
 
