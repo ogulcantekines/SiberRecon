@@ -293,6 +293,11 @@ v1.6 added command-line options, threading, banner grabbing and JSON/TXT reports
 rebuilt it as a typed, tested package with fingerprinting, TLS inspection, an audit engine
 and CI. See the [changelog](CHANGELOG.md) for details.
 
+## Security
+
+To report a vulnerability in SiberRecon itself, please use GitHub's private reporting as
+described in [SECURITY.md](SECURITY.md), not a public issue.
+
 ## Legal
 
 Only scan systems you own or have explicit written permission to test. Unauthorised
