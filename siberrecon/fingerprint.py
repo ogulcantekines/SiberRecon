@@ -324,10 +324,14 @@ def _handshake(
         raise
 
 
+# Both contexts set their TLS 1.2 floor explicitly: Python's default depends on how it was
+# built, and some builds, Fedora's for one, leave it to the system's OpenSSL policy. Older
+# versions are tested with hand-built handshakes (see tlsprobe), never through these.
 @cache
 def _verifying_context(*, check_hostname: bool) -> ssl.SSLContext:
     context = ssl.create_default_context()
     context.check_hostname = check_hostname
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context
 
 
@@ -340,6 +344,7 @@ def _inspection_context() -> ssl.SSLContext:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context
 
 

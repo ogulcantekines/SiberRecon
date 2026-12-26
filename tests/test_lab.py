@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import socket
+import ssl
 import time
 
 import pytest
@@ -47,6 +48,19 @@ def test_tls_services_need_openssl(monkeypatch: pytest.MonkeyPatch) -> None:
         assert lab.running == {}
         assert "openssl" in lab.skipped["https"]
         assert lab.certificate is None
+
+
+@pytest.mark.usefixtures("permissive_ssl")
+def test_tls_services_require_tls_1_2() -> None:
+    # Old versions come only from OldTLS, so a real TLS service answers alike everywhere.
+    lab = Lab([])
+    try:
+        context = lab._tls_context()
+        if context is None:
+            pytest.skip("openssl CLI not available to create a certificate")
+        assert context.minimum_version == ssl.TLSVersion.TLSv1_2
+    finally:
+        lab.stop()
 
 
 def test_redis_responder() -> None:

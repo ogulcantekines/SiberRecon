@@ -317,6 +317,9 @@ class Lab:
             return None
         self.certificate = paths[0]
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        # An explicit floor, as in fingerprint: old versions come only from OldTLS, so a
+        # real TLS service answers the same whichever Python runs the lab.
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(*paths)
         return context
 
