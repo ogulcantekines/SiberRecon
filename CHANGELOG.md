@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows
 
 - A security policy, `SECURITY.md`: how to report a vulnerability privately, which versions
   get fixes and what is in scope.
+- A contributing guide, `CONTRIBUTING.md`, issue forms for bug reports and feature requests,
+  and a pull request template. Choosing a new issue also offers a link to private
+  vulnerability reporting.
 
 ### Changed
 

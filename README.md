@@ -266,7 +266,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest --cov                            # 302 tests; integration tests use real sockets against the lab
+pytest --cov                            # 304 tests; integration tests use real sockets against the lab
 ruff check . && ruff format --check .   # lint (including bandit security rules) and formatting
 mypy && mypy --platform win32           # strict type checking, Windows-only code included
 python scripts/render_docs.py           # regenerate docs/demo.svg and the sample reports
@@ -277,6 +277,9 @@ macOS and Windows with Python 3.11 and 3.15, for every push and pull request. Th
 the tests cover less than 95% of the code. CodeQL scans the Python code and the workflows for
 security problems on every push and pull request and once a week. The GitHub Actions are pinned
 to full commit SHAs, and Dependabot keeps them and the pinned development tools current.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report a problem, set up a development copy
+and get a change merged.
 
 ## Roadmap
 
