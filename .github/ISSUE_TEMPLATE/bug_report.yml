@@ -1,0 +1,69 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem.
+
+        **Found a security vulnerability?** Please do not open an issue. Report it privately, as described in [SECURITY.md](https://github.com/ogulcantekines/SiberRecon/blob/main/SECURITY.md).
+
+        Before you paste anything, remove real hostnames, IP addresses, banners and anything else you may not publish. A problem that you can reproduce against the lab (`siberrecon-lab`) is the easiest to fix.
+  - type: input
+    id: version
+    attributes:
+      label: SiberRecon version
+      description: The output of `siberrecon --version`.
+      placeholder: siberrecon 2.3.1
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: The output of `python --version`.
+      placeholder: Python 3.14.0
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The command you ran. Replace targets you may not publish with placeholders.
+      placeholder: siberrecon -t 127.0.0.1 -p 8443
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or traceback
+      description: The relevant terminal output, or the part of the report that is wrong.
+      render: text
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and found no report of this problem.
+          required: true
+        - label: I removed details of systems that I may not publish.
+          required: true
