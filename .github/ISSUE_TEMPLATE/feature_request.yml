@@ -1,0 +1,47 @@
+name: Feature request
+description: Suggest a new check, probe, report option or other improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. The [roadmap](https://github.com/ogulcantekines/SiberRecon#roadmap) lists what is already planned.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - New audit check
+        - Service detection
+        - TLS, SSH or HTTP inspection
+        - Reports and output
+        - Command line
+        - Lab
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What do you want to find out or do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should SiberRecon behave? An example command or output helps.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways to solve it, or tools that already do it well.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Standards, RFCs, advisories or CVEs that describe what should be detected.

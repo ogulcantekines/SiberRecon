@@ -1,0 +1,6 @@
+# Blank issues stay available for questions: the repository has no Discussions.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/ogulcantekines/SiberRecon/security/advisories/new
+    about: Please report vulnerabilities privately, as described in SECURITY.md, not in a public issue.
