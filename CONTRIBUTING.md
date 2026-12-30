@@ -76,6 +76,9 @@ and a new security alert of high or critical severity blocks the merge.
 - Keep probes read-only. They may ask a service what it is, but never change anything on it.
 - Give every new check or probe tests. If no lab service shows the behaviour yet, add one to
   `siberrecon/lab.py`.
+- A new entry in the CVE list of `siberrecon/cves.py` takes its affected versions and its
+  CVSS v3.1 score from the CVE's NVD page. Keep the list to well-known flaws that can be
+  reached over the network, and test the first affected and the first fixed version.
 - SiberRecon depends only on the standard library and `rich`. Please discuss a new dependency
   in an issue first.
 - Write comments that explain why the code does something, not what it does.
