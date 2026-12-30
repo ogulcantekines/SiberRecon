@@ -161,7 +161,23 @@ def test_ssh_algorithms_of_the_lab_server(lab: Lab) -> None:
     assert {f.check_id: f.detail for f in findings} == {
         "ssh-insecure-algorithm": "diffie-hellman-group1-sha1 (kex), hmac-md5 (MAC) offered",
         "ssh-weak-algorithm": "ssh-rsa (host key), aes128-cbc (cipher), 3des-cbc (cipher) offered",
+        "cve-2018-15473": "OpenSSH 7.4; CVSS 5.3",
     }
+
+
+def test_known_cves_of_the_lab_services(lab: Lab) -> None:
+    def cves(name: str) -> dict[str, str]:
+        result = probe(lab.running[name])
+        findings = audit([HostResult(LOCALHOST, [result])])
+        return {f.check_id: f.detail for f in findings if f.check_id.startswith("cve-")}
+
+    assert cves("ftp") == {"cve-2011-2523": "vsftpd 2.3.4; CVSS 9.8"}
+    assert cves("http") == {
+        "cve-2022-22720": (
+            "Apache httpd 2.4.29 from Ubuntu, which may have backported the fix; CVSS 9.8"
+        )
+    }
+    assert cves("docker") == cves("mysql") == {}  # versions, but of no listed product
 
 
 def test_security_headers_of_the_lab_web_services(lab: Lab, catalogue: Register) -> None:
@@ -291,6 +307,7 @@ def test_https_with_trusted_certificate(
     assert tls.summary.startswith(f"{tls.version} · CN=siberrecon.lab · expires ")
     findings = audit([HostResult(LOCALHOST, [probe(port)])])
     assert [f.check_id for f in findings] == [
+        "cve-2021-23017",  # nginx 1.14.0
         "http-security-headers",  # the lab's nginx sends everything but a CSP
         "tls-expiring-cert",
         "version-disclosure",

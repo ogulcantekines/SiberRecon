@@ -50,6 +50,8 @@ def test_list_checks(capsys: pytest.CaptureFixture[str]) -> None:
         "ssh-insecure-algorithm",
         "ssh-weak-algorithm",
         "http-security-headers",
+        "cve-2024-6387",
+        "cve-2014-0160",
     ):
         assert check in out
 
@@ -188,14 +190,14 @@ def test_diff_shows_changed_banners_and_what_it_left_out(
 ) -> None:
     old = write_report(sample_report, tmp_path / "old.json")
     sample_report.hosts[0].ports[0] = PortResult(
-        22, PortState.OPEN, "syn-ack", "ssh", "SSH-2.0-OpenSSH_9.9"
+        22, PortState.OPEN, "syn-ack", "ssh", "SSH-2.0-OpenSSH_10.0"
     )
     sample_report.hosts.pop()  # 10.0.0.6 was not scanned this time
     new = write_report(sample_report, tmp_path / "new.json")
 
     code, out, _ = run(["--diff", str(old), str(new)], capsys)
     assert code == EXIT_OK
-    assert "~ changed web.internal:22 ssh · SSH-2.0-OpenSSH_9.6 → ssh · SSH-2.0-OpenSSH_9.9" in out
+    assert "~ changed web.internal:22 ssh · SSH-2.0-OpenSSH_9.9 → ssh · SSH-2.0-OpenSSH_10.0" in out
     assert "not compared, since only one of the scans probed them: 1 host" in out
 
 

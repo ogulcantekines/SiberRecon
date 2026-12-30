@@ -79,7 +79,7 @@ def sample_report() -> ScanReport:
         HostResult(
             web,
             [
-                PortResult(22, PortState.OPEN, "syn-ack", "ssh", "SSH-2.0-OpenSSH_9.6", 0.42),
+                PortResult(22, PortState.OPEN, "syn-ack", "ssh", "SSH-2.0-OpenSSH_9.9", 0.42),
                 PortResult(23, PortState.OPEN, "syn-ack", "telnet", '=HYPERLINK("http://x")'),
                 PortResult(
                     80,

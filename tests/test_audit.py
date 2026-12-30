@@ -4,7 +4,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from siberrecon.audit import EXPOSURE_CHECKS, all_checks, audit
+from siberrecon.audit import CVE_CHECKS, EXPOSURE_CHECKS, all_checks, audit
+from siberrecon.cves import KNOWN_VULNERABILITIES
 from siberrecon.models import (
     HostResult,
     HTTPInfo,
@@ -45,7 +46,7 @@ def test_exposed_services(service: str, check_id: str) -> None:
 
 
 def test_harmless_services_and_closed_ports_produce_nothing() -> None:
-    assert check_ids(open_port(22, "ssh", banner="SSH-2.0-OpenSSH_9.6")) == set()
+    assert check_ids(open_port(22, "ssh", banner="SSH-2.0-OpenSSH_9.9")) == set()
     assert check_ids(PortResult(23, PortState.CLOSED, "conn-refused", "telnet")) == set()
     assert check_ids(PortResult(23, PortState.FILTERED, "no-response", "telnet")) == set()
 
@@ -75,7 +76,7 @@ def test_redis_without_authentication() -> None:
         ),
         (
             open_port(8080, "http-alt", http=HTTPInfo(200, server="Apache/2.4.29 (Ubuntu)")),
-            {"cleartext-http", "version-disclosure"},
+            {"cleartext-http", "version-disclosure", "cve-2022-22720"},
         ),
         (open_port(8080, "http-alt", http=HTTPInfo(200, server="nginx")), {"cleartext-http"}),
         (
@@ -203,8 +204,11 @@ def test_cipher_findings_name_the_suites() -> None:
 @pytest.mark.parametrize(
     ("port", "expected"),
     [
-        (open_port(22, "ssh", banner="SSH-2.0-OpenSSH_9.6", ssh=SSHInfo()), set()),
-        (open_port(22, "ssh", banner="SSH-1.99-OpenSSH_3.9p1"), {"ssh-protocol-1"}),
+        (open_port(22, "ssh", banner="SSH-2.0-OpenSSH_9.9", ssh=SSHInfo()), set()),
+        (  # a server this old is also open to known CVEs
+            open_port(22, "ssh", banner="SSH-1.99-OpenSSH_3.9p1"),
+            {"ssh-protocol-1", "cve-2024-6387", "cve-2018-15473"},
+        ),
         (open_port(22, "ssh", banner="SSH-1.5-1.2.27"), {"ssh-protocol-1"}),
         (
             open_port(22, "ssh", ssh=SSHInfo(insecure=("arcfour (cipher)",))),
@@ -220,7 +224,8 @@ def test_ssh_checks(port: PortResult, expected: set[str]) -> None:
 
 def test_ssh_protocol_1_names_the_version_line() -> None:
     port = open_port(22, "ssh", banner="SSH-1.99-OpenSSH_3.9p1 FreeBSD")
-    (finding,) = audit([HostResult(HOST, [port])], now=NOW)
+    findings = audit([HostResult(HOST, [port])], now=NOW)
+    (finding,) = [f for f in findings if f.check_id == "ssh-protocol-1"]
     assert finding.detail == "server announces SSH-1.99-OpenSSH_3.9p1"
     assert finding.severity is Severity.HIGH
 
@@ -260,6 +265,63 @@ def test_check_catalogue() -> None:
     assert weights == sorted(weights, reverse=True)
     triggers = " ".join(trigger for _, trigger in rows)
     assert all(service in triggers for service in EXPOSURE_CHECKS)
+    assert {vulnerability.cve.lower() for vulnerability in KNOWN_VULNERABILITIES} <= set(ids)
+    assert dict(rows)[CVE_CHECKS["CVE-2024-6387"]] == "OpenSSH < 4.4 or >= 8.5, < 9.8"
+
+
+@pytest.mark.parametrize(
+    ("server", "expected"),
+    [
+        (
+            "Apache/2.4.49 (Ubuntu) OpenSSL/1.0.1f",
+            [
+                (
+                    "cve-2021-41773",
+                    Severity.CRITICAL,
+                    "Apache httpd 2.4.49 from Ubuntu, which may have backported the fix; "
+                    "CVSS 9.8; known to be exploited (CISA KEV)",
+                ),
+                (
+                    "cve-2021-42013",
+                    Severity.CRITICAL,
+                    "Apache httpd 2.4.49 from Ubuntu, which may have backported the fix; "
+                    "CVSS 9.8; known to be exploited (CISA KEV)",
+                ),
+                (
+                    "cve-2022-22720",
+                    Severity.CRITICAL,
+                    "Apache httpd 2.4.49 from Ubuntu, which may have backported the fix; CVSS 9.8",
+                ),
+                (
+                    "cve-2014-0160",
+                    Severity.HIGH,
+                    "OpenSSL 1.0.1f from Ubuntu, which may have backported the fix; "
+                    "CVSS 7.5; known to be exploited (CISA KEV)",
+                ),
+            ],
+        ),
+        ("nginx/1.20.0", [("cve-2021-23017", Severity.HIGH, "nginx 1.20.0; CVSS 7.7")]),
+        ("nginx/1.20.1", []),
+        ("Apache/2.4.62 (Debian)", []),
+    ],
+)
+def test_known_cves(server: str, expected: list[tuple[str, Severity, str]]) -> None:
+    port = open_port(443, "https", http=HTTPInfo(200, server=server), tls=TRUSTED)
+    findings = audit([HostResult(HOST, [port])], now=NOW)
+    found = [(f.check_id, f.severity, f.detail) for f in findings if f.check_id.startswith("cve-")]
+    assert found == expected
+
+
+def test_cve_findings_name_the_cve_and_the_fix() -> None:
+    port = open_port(21, "ftp", banner="220 (vsFTPd 2.3.4)")
+    findings = audit([HostResult(HOST, [port])], now=NOW)
+    assert [(f.check_id, f.severity) for f in findings] == [
+        ("cve-2011-2523", Severity.CRITICAL),
+        ("cleartext-ftp", Severity.MEDIUM),
+    ]
+    assert findings[0].title == "CVE-2011-2523: vsftpd 2.3.4 backdoor"
+    assert findings[0].detail == "vsftpd 2.3.4; CVSS 9.8"
+    assert findings[0].recommendation.startswith("Install a current vsftpd")
 
 
 def test_severity_weight_order() -> None:
