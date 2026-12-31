@@ -32,7 +32,8 @@ CSV, Markdown or a self-contained HTML report.
 - **TLS inspection**: protocol version, cipher, trust, subject, issuer and expiry of certificates, plus servers that still accept SSL 3.0, TLS 1.0, TLS 1.1 or insecure and weak cipher suites (NULL, anonymous, export grade, DES, RC4, 3DES), found with hand-built handshakes.
 - **SSH audit**: reads the algorithms an SSH server offers before authentication and flags broken and deprecated ones (RC4, DES, MD5, 1024-bit key exchange, CBC, ssh-rsa), plus protocol 1 support.
 - **HTTP security headers**: flags HTTPS without lasting HSTS and HTML pages without a Content-Security-Policy, anti-framing or `nosniff`, from the same request that identifies the server.
-- **Security audit**: 29 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
+- **Known CVEs**: reads the versions that OpenSSH, Apache httpd, nginx, vsftpd, ProFTPD, Exim and OpenSSL announce and matches them against a curated list of well-known CVEs, such as regreSSHion and Heartbleed. It works offline and never sends an exploit.
+- **Security audit**: 39 built-in checks, from *critical* (exposed Docker API, Redis without authentication) to *info* (version disclosure), each with a recommendation.
 - **Reports**: JSON for automation, CSV for spreadsheets, Markdown for tickets and wikis, HTML for stakeholders.
 - **Change detection**: compare a scan with an earlier JSON report (`--baseline`) or two reports with each other (`--diff`) to see which ports opened, closed or changed and which findings are new or resolved.
 - **CI-friendly**: `--fail-on high` turns findings into a non-zero exit code. With a baseline, only new findings count.
@@ -147,6 +148,32 @@ Presets mix freely with numbers: `-p web,db,2222`.
 Scanning `127.0.0.1` makes every local service "reachable", so for loopback targets the
 exposure checks describe local reachability. SiberRecon prints a note when that applies.
 
+### Known CVEs
+
+When a banner or `Server` header names one of these products with its version, SiberRecon
+compares the version with a short list of well-known CVEs that can be reached over the
+network. The list ships with SiberRecon, so nothing is looked up online.
+
+| Severity | Check | Finding | Affected versions |
+|---|---|---|---|
+| critical | `cve-2011-2523` | vsftpd 2.3.4 backdoor | vsftpd >= 2.3.4, < 2.3.5 |
+| critical | `cve-2015-3306` | ProFTPD mod_copy file copy without login | ProFTPD >= 1.3.5, < 1.3.5a |
+| critical | `cve-2019-10149` | Exim remote command execution | Exim >= 4.87, < 4.92 |
+| critical | `cve-2021-41773` | Apache httpd path traversal | Apache httpd >= 2.4.49, < 2.4.50 |
+| critical | `cve-2021-42013` | Apache httpd path traversal (incomplete fix of CVE-2021-41773) | Apache httpd >= 2.4.49, < 2.4.51 |
+| critical | `cve-2022-22720` | Apache httpd HTTP request smuggling | Apache httpd < 2.4.53 |
+| high | `cve-2014-0160` | OpenSSL memory disclosure (Heartbleed) | OpenSSL >= 1.0.1, < 1.0.1g |
+| high | `cve-2021-23017` | nginx resolver memory overwrite | nginx >= 0.6.18, < 1.20.1 |
+| high | `cve-2024-6387` | OpenSSH remote code execution (regreSSHion) | OpenSSH < 4.4 or >= 8.5, < 9.8 |
+| medium | `cve-2018-15473` | OpenSSH user enumeration | OpenSSH < 7.8 |
+
+The severity follows the CVSS v3.1 base score listed on NVD. Each finding gives the score,
+says when CISA lists the CVE as exploited and names the version that fixed it. Two limits
+apply:
+
+- **No finding does not mean no CVEs.** The list holds a few famous flaws, not every CVE of these products.
+- **Distributions backport fixes.** Debian, Ubuntu, Red Hat and others patch their packages without changing the upstream version, so `SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10` may already contain a fix. When the banner names a distribution, the finding says so: check the package version before you act on it.
+
 ## Reports
 
 The file extension picks the format, and `-o` can be repeated to write several at once.
@@ -225,7 +252,8 @@ flowchart LR
     T["targets.py<br/>IP · hostname · CIDR"] --> S
     P["ports.py<br/>ranges · presets · catalogue"] --> S
     S["scanner.py<br/>bounded thread pool<br/>TCP connect"] <-->|open port| F["fingerprint.py<br/>greetings · probes · TLS · SSH"]
-    S --> A["audit.py<br/>29 checks → findings"]
+    S --> A["audit.py<br/>39 checks → findings"]
+    V["cves.py<br/>versions · known CVEs"] --> A
     A --> C["cli.py<br/>rich tables · exit code"]
     A --> R["reporting.py<br/>JSON · CSV · MD · HTML"]
     R -->|JSON baseline| D["diff.py<br/>opened · closed · new findings"]
@@ -241,6 +269,7 @@ flowchart LR
 | [`sshprobe.py`](siberrecon/sshprobe.py) | The algorithm lists an SSH server sends before authentication (KEXINIT), sorted into insecure and weak |
 | [`tlsprobe.py`](siberrecon/tlsprobe.py) | Hand-built ClientHellos that find servers still accepting SSL 3.0, TLS 1.0, TLS 1.1 or weak cipher suites |
 | [`audit.py`](siberrecon/audit.py) | Declarative checks that turn port results into findings |
+| [`cves.py`](siberrecon/cves.py) | Product versions from banners and `Server` headers, matched against a curated list of known CVEs |
 | [`reporting.py`](siberrecon/reporting.py) | JSON, CSV, Markdown and HTML writers |
 | [`diff.py`](siberrecon/diff.py) | Compare two scans: opened, closed and changed ports, new and resolved findings |
 | [`models.py`](siberrecon/models.py) | Dataclasses shared by every layer, with no I/O |
@@ -257,16 +286,17 @@ flowchart LR
 - **Legacy TLS is tested with hand-built handshakes.** Current OpenSSL builds refuse SSL 3.0, TLS 1.0, TLS 1.1 and suites such as RC4, 3DES or NULL, so asking the local `ssl` module would only report what the scanning machine allows. SiberRecon writes its own ClientHello, sends it over a plain socket and reads the first record of the answer. For each old version, only a ServerHello for exactly that version counts. For cipher suites, the hello offers nothing but insecure and weak ones; each suite the server picks is left out of the next offer until it refuses, so a server that accepts none costs a single connection. The handshake is never completed. The scanner's own `ssl` connections, which read certificates, set TLS 1.2 as their floor explicitly, because Python's default depends on how it was built.
 - **SSH is judged by what the server announces.** Before any encryption starts, an SSH server lists the algorithms it supports in its KEXINIT. SiberRecon sends its version line, reads that list and hangs up without sending a KEXINIT of its own, so no key exchange starts and nothing is authenticated. In SSH the client's preference decides which algorithm is used, so an offered weak algorithm only matters with an old or misconfigured client. That is why these findings rank below their TLS counterparts.
 - **Security headers are judged where they matter.** Browsers ignore HSTS on plain HTTP, so it is only expected over HTTPS, on redirects too. A Content-Security-Policy, anti-framing and `nosniff` protect pages, so they are only expected on successful HTML answers; a JSON API or an error page raises nothing. One finding per port lists everything that is missing.
+- **Known CVEs are matched offline, by version.** The CVE list is a small table in the code, taken from NVD, so a scan looks nothing up and needs neither a network connection nor an API key. Matching goes by the announced version alone, because confirming a flaw would mean exploiting it. Each range runs from the first affected version to the first fixed one, as in GitHub advisories, and a portable OpenSSH release such as 9.8p1 sorts after 9.8, so one range covers both. A version cut short by the banner length limit is not read at all, since `OpenSSL/1.0.1…` might be 1.0.1t.
 - **Remote data is hostile input.** Banners are stripped of terminal escape sequences and control characters before they reach the terminal. The HTML report escapes every value and ships a Content-Security-Policy that blocks scripts. CSV cells are protected against spreadsheet formula injection, and Markdown cells are escaped.
 - **The JSON report is the contract between runs.** A comparison reads both sides through the JSON report structure, so a scan that just finished and a report saved weeks ago go through the same code.
-- **Checks are data.** A check is a small declarative record plus, where needed, a rule function. Tests make sure check IDs are unique and every service in an exposure check appears in `--list-checks`.
+- **Checks are data.** A check is a small declarative record plus, where needed, a rule function. Tests make sure check IDs are unique, every service in an exposure check appears in `--list-checks` and every CVE's version ranges can be read.
 - **Thread safety is deliberate.** libc's `getservbyport()` returns static storage, so lookups from scanner threads are serialised with a lock and cached.
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest --cov                            # 304 tests; integration tests use real sockets against the lab
+pytest --cov                            # 387 tests; integration tests use real sockets against the lab
 ruff check . && ruff format --check .   # lint (including bandit security rules) and formatting
 mypy && mypy --platform win32           # strict type checking, Windows-only code included
 python scripts/render_docs.py           # regenerate docs/demo.svg and the sample reports
@@ -285,7 +315,7 @@ and get a change merged.
 
 - [ ] `asyncio` engine for very large scans
 - [ ] UDP probes (DNS, SNMP, NTP)
-- [ ] Match identified product versions against known CVEs
+- [x] Match identified product versions against known CVEs
 - [x] Enumerate legacy TLS protocols and weak ciphers
 - [x] Audit the algorithms SSH servers offer
 - [x] Check HTTP security headers (HSTS, CSP, X-Frame-Options...)

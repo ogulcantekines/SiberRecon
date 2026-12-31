@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from siberrecon.cves import KNOWN_VULNERABILITIES, Product, Vulnerability, known_vulnerabilities
 from siberrecon.models import Finding, HostResult, HTTPInfo, PortResult, Severity
 
 EXPIRY_WARNING_DAYS = 30
@@ -254,6 +255,18 @@ _CONTENT_CHECKS: tuple[tuple[Check, str], ...] = (
     (VERSION_DISCLOSURE, "Server or X-Powered-By header contains a version number"),
 )
 
+# --- known CVEs: one check per vulnerability in the curated list of cves.py ---
+
+CVE_CHECKS: dict[str, Check] = {
+    vulnerability.cve: Check(
+        vulnerability.cve.lower(),
+        vulnerability.severity,
+        f"{vulnerability.cve}: {vulnerability.title}",
+        vulnerability.recommendation,
+    )
+    for vulnerability in KNOWN_VULNERABILITIES
+}
+
 Observation = tuple[Check, str]
 Rule = Callable[[PortResult, datetime], Iterator[Observation]]
 
@@ -290,6 +303,10 @@ def all_checks() -> list[tuple[Check, str]]:
         checks[check.id] = check
     rows = [(checks[cid], "reachable: " + ", ".join(names)) for cid, names in services.items()]
     rows.extend(_CONTENT_CHECKS)
+    rows.extend(
+        (CVE_CHECKS[vulnerability.cve], f"{vulnerability.product} {vulnerability.versions}")
+        for vulnerability in KNOWN_VULNERABILITIES
+    )
     rows.sort(key=lambda row: (-row[0].severity.weight, row[0].id))
     return rows
 
@@ -395,6 +412,22 @@ def _check_ssh(port: PortResult, now: datetime) -> Iterator[Observation]:
             yield SSH_WEAK, f"{', '.join(port.ssh.weak)} offered"
 
 
+def _check_known_cves(port: PortResult, now: datetime) -> Iterator[Observation]:
+    for vulnerability, product in known_vulnerabilities(port):
+        yield CVE_CHECKS[vulnerability.cve], _cve_detail(vulnerability, product)
+
+
+def _cve_detail(vulnerability: Vulnerability, product: Product) -> str:
+    """``Apache httpd 2.4.29 from Ubuntu, which may have backported the fix; CVSS 9.8``"""
+    announced = str(product)
+    if product.distribution:
+        announced += f" from {product.distribution}, which may have backported the fix"
+    parts = [announced, f"CVSS {vulnerability.cvss:.1f}"]
+    if vulnerability.exploited:
+        parts.append("known to be exploited (CISA KEV)")
+    return "; ".join(parts)
+
+
 def _redirects_to_https(http: HTTPInfo) -> bool:
     return 300 <= http.status < 400 and (http.location or "").lower().startswith("https://")
 
@@ -408,4 +441,5 @@ RULES: tuple[Rule, ...] = (
     _check_tls_versions,
     _check_tls_ciphers,
     _check_ssh,
+    _check_known_cves,
 )

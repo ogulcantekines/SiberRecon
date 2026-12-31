@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Known CVEs. When a banner or `Server` header names OpenSSH, Apache httpd, nginx, vsftpd,
+  ProFTPD, Exim or OpenSSL with a version, the audit compares it with a curated list of ten
+  well-known CVEs, among them regreSSHion (CVE-2024-6387), Heartbleed (CVE-2014-0160) and
+  the vsftpd 2.3.4 backdoor (CVE-2011-2523). Each CVE is a check of its own, with the
+  severity of its CVSS v3.1 score. A finding gives the score and the fixed version, says
+  when CISA lists the CVE as exploited, and warns when the version comes from a
+  distribution, which may have backported the fix. Matching is offline and goes by the
+  version alone. `--list-checks` shows the CVE checks with the versions they affect.
 - A security policy, `SECURITY.md`: how to report a vulnerability privately, which versions
   get fixes and what is in scope.
 - A contributing guide, `CONTRIBUTING.md`, issue forms for bug reports and feature requests,

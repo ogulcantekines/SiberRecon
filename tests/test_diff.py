@@ -38,7 +38,7 @@ def changes(sample_report: ScanReport) -> ScanDiff:
     web, silent = sample_report.hosts
     web = with_results(
         web,
-        PortResult(22, PortState.OPEN, "syn-ack", "ssh", "SSH-2.0-OpenSSH_9.9"),
+        PortResult(22, PortState.OPEN, "syn-ack", "ssh", "SSH-2.0-OpenSSH_10.0"),
         PortResult(23, PortState.CLOSED, "conn-refused", "telnet"),
         PortResult(3306, PortState.OPEN, "syn-ack", "mysql", "MySQL 8.4.3"),
     )
@@ -66,8 +66,8 @@ def test_opened_closed_and_changed_ports(changes: ScanDiff) -> None:
     assert [port.port for port in changes.opened] == [3306]
     assert [port.port for port in changes.closed] == [23]
     [(before, after)] = changes.changed
-    assert before.summary == "ssh · SSH-2.0-OpenSSH_9.6"
-    assert after.summary == "ssh · SSH-2.0-OpenSSH_9.9"
+    assert before.summary == "ssh · SSH-2.0-OpenSSH_9.9"
+    assert after.summary == "ssh · SSH-2.0-OpenSSH_10.0"
 
 
 def test_new_and_resolved_findings(changes: ScanDiff) -> None:
