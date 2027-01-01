@@ -31,7 +31,7 @@ classifiers = [
 dependencies = ["rich>=13.7"]
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0", "pytest-cov==7.1.0", "ruff==0.17.6", "mypy==2.4.1"]
+dev = ["pytest==9.2.0", "pytest-cov==7.1.0", "ruff==0.17.8", "mypy==2.4.1"]
 
 [project.scripts]
 siberrecon = "siberrecon.cli:main"
